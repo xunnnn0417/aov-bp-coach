@@ -50,18 +50,20 @@
     </div>
   </div>
 
+  <div id="lanes" class="lanes" role="group" aria-label="只看哪一路"></div>
+
+  <div id="flow" class="flow">
   <section id="recs" class="recs"></section>
 
   <section id="picker" class="picker" aria-label="全部角色">
     <input id="q" type="search" placeholder="打名字找角色" aria-label="打名字找角色" autocomplete="off" enterkeyhint="done">
-    <div id="lanes" class="lanes" role="group" aria-label="依路線篩選"></div>
     <div id="grid" class="grid"></div>
     <p id="none" class="none" hidden>找不到這隻，換個字試試</p>
   </section>
+  </div>
 
-  <nav class="bar" aria-label="切換和操作">
-    <button type="button" data-tab="recs">建議</button>
-    <button type="button" data-tab="picker">全部角色</button>
+  <nav class="bar" aria-label="操作">
+    <button type="button" id="findBtn">找角色</button>
     <button type="button" class="mic js-mic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4Zm7-4a7 7 0 0 1-14 0M12 18v4"/></svg><span></span></button>
     <button type="button" class="js-undo">上一步</button>
   </nav>

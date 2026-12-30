@@ -35,7 +35,7 @@
   const free = f => FORMATS[f].freeBans || 0;
   const blank = f => ({ format: f, picks: Array(free(f)).fill(null), banDone: false });
   let state = { ...blank(Object.keys(FORMATS)[0]), mySide: null, banSide: 'blue' };
-  let history = [], voiceUsed = false, tab = 'recs', lane = '', high = true;
+  let history = [], voiceUsed = false, lane = '', high = true;
   let edit = null, openRec = null, showBans = false;
 
   const valid = s => !!s && !!FORMATS[s.format] && (s.mySide === null || !!SIDE[s.mySide]) && !!SIDE[s.banSide] && typeof s.banDone === 'boolean' &&
@@ -47,12 +47,11 @@
     if (valid(old?.state)) {
       state = old.state;
       history = Array.isArray(old.history) ? old.history.filter(valid) : [];
-      if (old.tab === 'picker') tab = 'picker';
       if (LANE[old.lane]) lane = old.lane;
     }
     voiceUsed = !!old?.voiceUsed; high = old?.high !== false;
   } catch (e) { /* 存檔壞了就從頭開始 */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ state, history, voiceUsed, tab, lane, high })); } catch (e) { /* 無痕模式可能不給存 */ } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ state, history, voiceUsed, lane, high })); } catch (e) { /* 無痕模式可能不給存 */ } };
 
   const HIGH = window.DATA?.high?.drafts?.length || 0;
   const steps = () => FORMATS[state.format].steps;
@@ -69,6 +68,7 @@
     state = { ...state, ...patch };
     edit = null; openRec = null; showBans = false;
     save(); render(); $('recs').scrollTop = 0;
+    if (!banning()) $('flow').scrollTop = 0; // 填禁角時留在原位，才能一隻接一隻點
   }
   function undo() {
     if (!history.length) return toast('沒有上一步了');
@@ -80,7 +80,7 @@
     closeAsk();
     if (untouched() && !newGame) return toast('已經是空的了');
     change({ ...blank(state.format), banSide: state.mySide || 'blue', ...(newGame ? { mySide: null } : {}) });
-    setTab('recs'); toast('已經清空，重新開始', true);
+    $('flow').scrollTop = 0; toast('已經清空，重新開始', true);
   }
   function setSide(side) {
     if (state.mySide === side) return toast(`你是${SIDE[side]}`);
@@ -96,7 +96,7 @@
   }
   function bansDone() {
     if (!banning()) return toast('現在不是禁角階段');
-    closeAsk(); change({ banDone: true }); setTab('recs');
+    closeAsk(); change({ banDone: true });
   }
   /* 把角色放進第 i 格 */
   function put(id, i, keepHistory) {
@@ -105,8 +105,8 @@
     const patch = { picks };
     if (banning()) {
       const side = steps()[i].side, next = emptyBan(side, picks) >= 0 ? side : other(side);
-      if (emptyBan(next, picks) >= 0) patch.banSide = next; else { patch.banDone = true; tab = 'recs'; } // 兩邊都禁滿就開始選
-    } else tab = 'recs';
+      if (emptyBan(next, picks) >= 0) patch.banSide = next; else patch.banDone = true; // 兩邊都禁滿就開始選
+    }
     change(patch, keepHistory);
   }
   /* 點角色：不管從建議還是全部角色點，都放進目前亮著的那一格 */
@@ -118,9 +118,8 @@
     closeAsk(); openRec = null;
     if (banning() && !state.picks[i]) { edit = null; state = { ...state, banSide: steps()[i].side }; save(); } // 點空的禁角格＝切到那一邊
     else edit = edit === i ? null : i;
-    if (edit !== null) setTab('picker'); else render();
+    render(); if (edit !== null) $('flow').scrollTop = 0;
   }
-  function setTab(t) { tab = t; save(); render(); }
 
   /* 正在操作時，先別讓頁面自動重新整理 */
   Object.defineProperty(window, 'BP_BUSY', { configurable: true, get: () => !!(voice?.on || $('q').value || $('settings').open || !$('ask').hidden || edit !== null) });
@@ -162,8 +161,6 @@
     $('highRow').hidden = $('highRow2').hidden = !canHigh; Engine.useHigh(canHigh && high);
     for (const c of all('.js-high')) c.checked = high;
     if (state.mySide) {
-      $('app').dataset.tab = tab;
-      for (const b of all('[data-tab]')) if (b.tagName === 'BUTTON') b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
       for (const b of all('.js-undo')) b.disabled = !history.length;
       renderBoard(); renderTurn(); renderRecs(); renderGrid();
     }
@@ -206,7 +203,7 @@
       return box.replaceChildren(
         el('div', { className: 'turn-text', role: 'status' }, el('small', {}, `改${label(s)}角`), el('strong', {}, id ? zh(id) : '選一隻')),
         id && btn({ on: () => { put(null, edit); if (!bansLeft) toast(`拿掉${zh(id)}了`, true); } }, '拿掉'),
-        btn({ on: () => { edit = null; setTab('recs'); } }, '不改了'));
+        btn({ on: () => { edit = null; render(); } }, '不改了'));
     }
     if (banning()) {
       box.className = 'turn banning';
@@ -225,7 +222,7 @@
 
   const recIndex = () => target();
   function recommend(i) {
-    try { return Engine.recommend({ format: state.format, picks: state.picks.slice(), mySide: state.mySide, stepIndex: i }); }
+    try { return Engine.recommend({ format: state.format, picks: state.picks.slice(), mySide: state.mySide, stepIndex: i, lane }); }
     catch (e) { console.error(e); return null; }
   }
 
@@ -240,7 +237,8 @@
     box.replaceChildren(
       el('div', { className: 'recs-head' }, el('h2', {}, title), items.length > 0 && el('span', {}, '出現機率')),
       r?.basis ? el('p', { className: 'basis' }, basisText(r.basis)) : '',
-      items.length ? el('ol', {}, items.map(x => recRow(x, s))) : el('p', { className: 'none' }, '這一手算不出建議，直接從全部角色選'),
+      r?.laneTaken ? el('p', { className: 'basis' }, `${mine ? '我方' : '對面'}看起來已經有人走${LANE[lane]}了`) : '',
+      items.length ? el('ol', {}, items.map(x => recRow(x, s))) : el('p', { className: 'none' }, lane ? `${LANE[lane]}沒有其他建議，換一路或從全部角色選` : '這一手算不出建議，直接從全部角色選'),
       edit === null && !banning() ? el('div', { className: 'recs-end' },
         btn({ on: () => { closeAsk(); put(null, target()); toast(`${SIDE[s.side]}這手跳過`, true); } }, s.type === 'ban' ? '這手沒禁，跳過' : '這手不知道，跳過')) : '');
   }
@@ -251,7 +249,7 @@
     const open = openRec === x.hero, reasons = x.reasons || [], names = (x.highlightTargets || []).map(zh).join('、');
     const few = x.games > 0 && x.games < 5;
     const pct = x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
-    return el('li', { className: `rec ${x.highlight || ''} ${open ? 'open' : ''}` },
+    return el('li', { className: `rec ${x.highlight || ''}${open ? ' open' : ''}` },
       btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: `填進${label(s)}`, on: () => tap(x.hero) },
         face(x.hero),
         el('span', { className: 'rec-mid' },
@@ -259,6 +257,7 @@
             x.highlight === 'counter' && el('mark', { className: 'counter' }, `克制 ${names}`),
             x.highlight === 'synergy' && el('mark', { className: 'synergy' }, `搭 ${names}`)),
           reasons[0] && el('span', { className: 'why' }, reasons[0].text),
+          x.safe && el('span', { className: 'safe' }, '剋星不在了'),
           x.warn && el('span', { className: 'warn' }, x.warn)),
         el('span', { className: 'rec-num' }, el('b', {}, pct),
           el('small', {}, x.games ? `${x.wins} 勝 / ${x.games} 場` : '沒有場數'), few && el('small', { className: 'few' }, '場數少'))),
@@ -279,7 +278,7 @@
 
   /* ---------- 全部角色 ---------- */
   const tiles = new Map(heroes.map(h => [h.id, btn({ className: 'tile', 'data-k': 'tile' + h.id, on: () => tap(h.id) }, face(h.id), el('span', { className: 'nm' }, h.zh))]));
-  $('lanes').append(...[['', '全部'], ...LANES].map(([k, t]) => btn({ 'data-lane': k, on: () => { lane = k; save(); renderGrid(); $('grid').scrollTop = 0; } }, t)));
+  $('lanes').append(...[['', '全部'], ...LANES].map(([k, t]) => btn({ 'data-lane': k, on: () => { lane = k; openRec = null; save(); render(); for (const n of ['flow', 'recs', 'grid']) $(n).scrollTop = 0; } }, t)));
   /* 全部：每隻只出現在最常走的那一路；單一路線：主要走這路的在前，偶爾也走的另外一段 */
   function sections(q) {
     if (q) {
@@ -401,7 +400,7 @@
 
   /* ---------- 按鈕 ---------- */
   for (const b of all('button[data-side]')) b.addEventListener('click', () => setSide(b.dataset.side));
-  for (const b of all('button[data-tab]')) b.addEventListener('click', () => setTab(b.dataset.tab));
+  $('findBtn').addEventListener('click', () => { $('q').scrollIntoView({ block: 'start' }); $('q').focus({ preventScroll: true }); });
   for (const b of all('.js-undo')) b.addEventListener('click', undo);
   $('ranked').addEventListener('change', e => setFormat(e.target.checked ? 'ranked' : 'pro'));
   for (const n of all('.js-high-note')) n.textContent = HIGH ? `${DATA.high.players.map(p => p.name).join('、')}近一個月的高段位排位 ${HIGH} 場` : '';
