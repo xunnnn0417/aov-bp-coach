@@ -35,3 +35,15 @@ th:first-child, td:first-child { text-align: left; }
 .p.ban img { filter: grayscale(1); opacity: .55; width: 32px; height: 32px; } .p.ban { width: 46px; color: var(--mute); }
 .p.on { outline: 2px solid var(--gold); border-radius: 6px; }
 @media (max-width: 520px) { th, td { padding: 6px; } .who img { width: 34px; height: 34px; } }
+.cnt li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.cnt a { display: inline-block; font-size: 13px; padding: 4px 0; }
+.cols > div { min-width: 0; }
+@media (max-width: 520px) {
+  .st { padding: 0 10px 64px; }
+  .tabs, .chips { gap: 6px; } .tabs button, .chips button { font-size: 14px; padding: 0 10px; }
+  th, td { padding: 6px 5px; font-size: 15px; } .who { gap: 7px; }
+  .rate th:nth-child(n+6), .rate td:nth-child(n+6) { display: none; }
+  .rate td:first-child { white-space: normal; width: 45%; }
+  .up, .few { display: block; font-size: 12px; }
+  .cnt li { grid-template-columns: 112px minmax(0, 1fr); }
+}

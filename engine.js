@@ -132,17 +132,19 @@
   }
 
   const zh = id => X.name[id] || id;
-  function known(good, bad) { return (X.data.matchups || []).filter(m => m.type === 'counter' && m.good === good && m.bad === bad && m.confidence !== '低'); }
+  function known(good, bad, lg, lb) { return (X.data.matchups || []).filter(m => m.type === 'counter' && m.good === good && m.bad === bad && m.confidence !== '低' && (!m.lane || (plays(good, m.lane, lg) && plays(bad, m.lane, lb)))); }
+  /* 分路的克制表只在兩隻都走那一路時才算。lane＝這次建議它走的路；沒給就看這屆有沒有三成以上走那路 */
+  function plays(h, l, lane) { if (lane) return lane === l; const c = X.ix.lane[h] || {}, t = LANES.reduce((a, x) => a + (c[x] || 0), 0); return !t || (c[l] || 0) / t >= 0.3; }
   function pairs(a, c) { return (X.data.matchups || []).filter(m => m.type === 'synergy' && m.confidence !== '低' && ((m.good === a && m.with === c) || (m.good === c && m.with === a))); }
 
   function explain(o, st) {
     const ix = X.ix, h = o.hero, rs = [], targets = []; let hl = null, warn = null;
     if (st.type === 'pick') {
       for (const e of st.opp) {
-        for (const m of known(h, e)) { rs.push({ kind: 'counter', w: 9, text: `克制${zh(e)}：${m.why_zh}`, url: m.source_url, source: `${m.source_type}・${m.date}` }); hl = 'counter'; targets.push(e); }
+        for (const m of known(h, e, o.lane)) { rs.push({ kind: 'counter', w: 9, text: `克制${zh(e)}：${m.why_zh}`, url: m.source_url, source: `${m.source_type}・${m.date}` }); hl = 'counter'; targets.push(e); }
         const c = ix.resp[e + '>' + h];
         if (c && c.hit >= 3 && c.hit / Math.max(c.exp, 0.01) >= 1.6) rs.push({ kind: 'data', w: 6 + c.hit / 10, text: `職業隊看到${zh(e)}後接這隻 ${c.hit} 次，比平常多（${c.wins} 勝）` });
-        const bad = known(e, h);
+        const bad = known(e, h, null, o.lane);
         if (bad.length) { warn = `會被${zh(e)}克制`; rs.push({ kind: 'counter', w: 8, text: `小心：${zh(e)}打它有利。${bad[0].why_zh}`, url: bad[0].source_url, source: `${bad[0].source_type}・${bad[0].date}` }); }
         const v = ix.vs[h + '>' + e];
         if (v && v.g >= 5) rs.push({ kind: 'data', w: 2, text: `對上${zh(e)}：${v.w} 勝 ${v.g - v.w} 敗` });
@@ -201,8 +203,8 @@
     let top = all.slice(0, 6);
     /* 有來源的克制關係，就算機率沒進前六也換掉第六名，讓它看得到 */
     if (s.type === 'pick') {
-      const extra = all.slice(6, 30).find(o => o.p >= 0.004 && opp.some(e => known(o.hero, e).length) && !opp.some(e => known(e, o.hero).length));
-      if (extra && !top.some(o => opp.some(e => known(o.hero, e).length))) top = [...top.slice(0, 5), extra];
+      const extra = all.slice(6, 30).find(o => o.p >= 0.004 && opp.some(e => known(o.hero, e, o.lane).length) && !opp.some(e => known(e, o.hero, null, o.lane).length));
+      if (extra && !top.some(o => opp.some(e => known(o.hero, e, o.lane).length))) top = [...top.slice(0, 5), extra];
     }
     const items = top.map(o => { const u = X.ix.use[o.hero]; return { hero: o.hero, prob: o.p, games: u.games, wins: u.wins, lane: o.lane, ...explain(o, st) }; });
     return { stepIndex: i, side: s.side, type: s.type, basis: basis(st), items };
