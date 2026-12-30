@@ -1,0 +1,18 @@
+# 只放網頁本身；抓資料的工具、原始資料、測試不公開
+/*
+!/.gitignore
+!/README.md
+!/index.html
+!/app.css
+!/app.js
+!/voice.js
+!/engine.js
+!/data.js
+!/live.js
+!/stats.html
+!/stats.css
+!/stats.js
+!/stats_core.js
+!/robots.txt
+!/.nojekyll
+!/img/

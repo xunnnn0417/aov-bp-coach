@@ -1,0 +1,225 @@
+/* BP 教練的建議引擎。
+   核心：把職業賽每一手當成一次「看到這個局面 → 選了誰」，算出現在這個局面下每隻角色被選的機率。
+   機率 = 該角色在這個階段、還能選的時候被選的比率
+          × 看到對面某隻時會不會更常拿出來（回應）
+          × 自己已有某隻時會不會更常搭（搭配）
+   場數少的關係會自動往「沒關係」收，不會因為一兩場就衝到最前面。 */
+(function (root) {
+  'use strict';
+  const LANES = ['slayer', 'jungle', 'mid', 'dragon', 'support'];
+  const LANE_ZH = { slayer: '凱撒路', jungle: '打野', mid: '中路', dragon: '魔龍路', support: '輔助' };
+  const S = (s, t) => ({ side: s, type: t });
+  const b = 'blue', r = 'red';
+  const PICKS = [[b], [r, r], [b, b], [r], [r], [b, b], [r]];
+  const pickSteps = (from, to) => PICKS.slice(from, to).flat().map(s => S(s, 'pick'));
+  const five = s => Array.from({ length: 5 }, () => S(s, 'ban'));
+  const FORMATS = {
+    /* 排位賽：前 10 格是兩邊同時禁，沒有先後；第 11 格起照順序選 */
+    ranked: { label: '排位賽（每人禁一隻，禁角沒有先後）', freeBans: 10, steps: [...five(b), ...five(r), ...pickSteps(0, 7)] },
+    pro: { label: '世界賽順序（禁 2 選 3，再禁 2 選 2）', steps: [S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), ...pickSteps(0, 4), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), ...pickSteps(4, 7)] },
+    banfirst: { label: '先禁完再選', steps: [S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), ...pickSteps(0, 7)] }
+  };
+  const other = s => (s === 'blue' ? 'red' : 'blue');
+  const P = { m0: 12, mPair: 5, lamResp: 0.9, lamSyn: 0.7, lamBan: 0.6, phaseMix: 0.55, open: 1.35 };
+  let X = null;
+
+  /* 把一場的順序攤成一筆一筆的「事件」。同一手連選兩隻時，兩隻都只看得到這手之前的東西。 */
+  function events(d) {
+    const out = [], seen = { blue: [], red: [] }, bans = { blue: [], red: [] };
+    let pn = 0, bn = 0, i = 0;
+    while (i < d.seq.length) {
+      let j = i; const a = d.seq[i];
+      while (j < d.seq.length && d.seq[j].side === a.side && d.seq[j].type === a.type) j++;
+      const group = d.seq.slice(i, j);
+      const before = { own: seen[a.side].slice(), opp: seen[other(a.side)].slice(), ownBans: bans[a.side].slice(), oppBans: bans[other(a.side)].slice() };
+      group.forEach((e, k) => {
+        if (!e.hero) { if (e.type === 'pick') pn++; else bn++; return; }
+        const mates = group.filter((_, q) => q !== k).map(x => x.hero).filter(Boolean);
+        out.push({ d, side: e.side, type: e.type, hero: e.hero, n: e.type === 'pick' ? pn++ : bn++, ...before, mates });
+      });
+      group.forEach(e => { if (e.hero) (e.type === 'pick' ? seen : bans)[e.side].push(e.hero); });
+      i = j;
+    }
+    return out;
+  }
+  const phaseOf = (type, n) => type === 'ban' ? (n < 4 ? 'ban1' : 'ban2') : (n === 0 ? 'p1' : n < 3 ? 'p2' : n < 6 ? 'p3' : n < 7 ? 'p4' : 'p5');
+
+  function build(data, opt) {
+    const skip = opt && opt.skipMatch;
+    const drafts = data.drafts.filter(d => d.match !== skip);
+    const ix = { drafts, rate: {}, all: {}, resp: {}, syn: {}, banOpp: {}, banOwn: {}, use: {}, lane: {}, ev: [] };
+    data.heroes.forEach(h => { ix.lane[h.id] = {}; ix.use[h.id] = { games: 0, wins: 0, bans: 0 }; });
+    const inc = (o, k, f, v) => { const c = o[k] || (o[k] = { hit: 0, opp: 0, exp: 0, wins: 0, games: 0 }); c[f] += v; };
+    for (const d of drafts) {
+      for (const s of ['blue', 'red']) for (const l of LANES) {
+        const h = d.lanes[s][l]; if (!h) continue;
+        ix.lane[h][l] = (ix.lane[h][l] || 0) + 1; ix.use[h].games++; if (d.winner === s) ix.use[h].wins++;
+      }
+      d.seq.forEach(e => { if (e.type === 'ban' && e.hero) ix.use[e.hero].bans++; });
+      if (d.ordered) ix.ev.push(...events(d));
+    }
+    const ids = data.heroes.map(h => h.id);
+    const taken = e => { const t = new Set([...e.own, ...e.opp, ...e.ownBans, ...e.oppBans]); (e.d.locked[e.side] || []).forEach(h => t.add(h)); return t; };
+    for (const e of ix.ev) {
+      e.phase = phaseOf(e.type, e.n); e.w = e.d.game === 1 || e.d.game === 7 ? P.open : 1;
+      const t = e.type === 'pick' ? taken(e) : (() => { const q = new Set([...e.own, ...e.opp, ...e.ownBans, ...e.oppBans]); (e.d.locked[other(e.side)] || []).forEach(h => q.add(h)); return q; })();
+      e.t = t;
+      for (const h of ids) if (!t.has(h)) { inc(ix.rate, e.phase + '|' + h, 'opp', e.w); inc(ix.all, e.type + '|' + h, 'opp', e.w); }
+      inc(ix.rate, e.phase + '|' + e.hero, 'hit', e.w); inc(ix.all, e.type + '|' + e.hero, 'hit', e.w);
+    }
+    ix.base = (type, phase, h) => {
+      const a = ix.all[type + '|' + h] || { hit: 0, opp: 0 }, p = ix.rate[phase + '|' + h] || { hit: 0, opp: 0 };
+      const g = (a.hit + 0.02) / (a.opp + 4);
+      return (p.hit + P.m0 * g) / (p.opp + P.m0);
+    };
+    /* 期望值：不看對面、只看階段時本來就會被選幾次。實際次數比期望多＝真的是在回應。 */
+    for (const e of ix.ev) {
+      const cand = ids.filter(h => !e.t.has(h)); let z = 0; const q = {};
+      for (const h of cand) { q[h] = ix.base(e.type, e.phase, h); z += q[h]; }
+      const own = e.type === 'pick' ? [...e.own, ...e.mates] : e.own;
+      const A = e.type === 'pick' ? [[ix.resp, e.opp], [ix.syn, own]] : [[ix.banOpp, e.opp], [ix.banOwn, e.own]];
+      for (const [tab, seen] of A) for (const s of seen) {
+        for (const h of cand) if (q[h] / z > 0.002) inc(tab, s + '>' + h, 'exp', q[h] / z);
+        inc(tab, s + '>' + e.hero, 'hit', 1);
+        const c = tab[s + '>' + e.hero]; c.games++; if (e.d.winner === e.side) c.wins++;
+        (c.src || (c.src = [])).push(e.d.id);
+      }
+    }
+    ix.lift = (tab, s, h) => { const c = tab[s + '>' + h]; return c ? (c.hit + P.mPair) / (c.exp + P.mPair) : 1; };
+    /* 實際對戰（不管先後）：同場敵對的勝負 */
+    ix.vs = {};
+    for (const d of drafts) for (const s of ['blue', 'red']) for (const x of Object.values(d.lanes[s])) for (const y of Object.values(d.lanes[other(s)])) {
+      const c = ix.vs[x + '>' + y] || (ix.vs[x + '>' + y] = { g: 0, w: 0 }); c.g++; if (d.winner === s) c.w++;
+    }
+    return ix;
+  }
+
+  /* 已選的角色各佔哪一路：找最合理的分法，回傳每一路「還空著的程度」0~1 */
+  function openLanes(ix, own) {
+    const share = own.map(h => { const l = ix.lane[h] || {}, t = LANES.reduce((a, x) => a + (l[x] || 0), 0); return LANES.map(x => t ? ((l[x] || 0) + 0.05) / (t + 0.25) : 0.2); });
+    const need = LANES.map(() => 0); let z = 0;
+    (function go(i, used, p) {
+      if (i === own.length) { z += p; LANES.forEach((_, k) => { if (!(used & (1 << k))) need[k] += p; }); return; }
+      for (let k = 0; k < 5; k++) if (!(used & (1 << k))) go(i + 1, used | (1 << k), p * share[i][k]);
+    })(0, 0, 1);
+    return need.map(v => (z ? v / z : 1));
+  }
+  function fit(ix, h, need) {
+    const l = ix.lane[h] || {}, t = LANES.reduce((a, x) => a + (l[x] || 0), 0);
+    if (!t) return { f: 0.15, lane: null };
+    let f = 0, best = null, bv = -1;
+    LANES.forEach((x, k) => { const v = (l[x] || 0) / t * need[k]; f += v; if (v > bv) { bv = v; best = x; } });
+    return { f: Math.max(f, 0.005), lane: best };
+  }
+
+  function score(ix, st) {
+    const { type, n, own, opp, used } = st, phase = phaseOf(type, n);
+    const need = openLanes(ix, type === 'pick' ? own : opp), out = []; let z = 0;
+    for (const h of Object.keys(ix.lane)) {
+      if (used.has(h)) continue;
+      let v = Math.log(ix.base(type, phase, h));
+      if (type === 'pick') {
+        for (const e of opp) v += P.lamResp * Math.log(ix.lift(ix.resp, e, h));
+        for (const a of own) v += P.lamSyn * Math.log(ix.lift(ix.syn, a, h));
+      } else {
+        for (const e of opp) v += P.lamBan * Math.log(ix.lift(ix.banOpp, e, h));
+        for (const a of own) v += P.lamBan * Math.log(ix.lift(ix.banOwn, a, h));
+      }
+      const f = fit(ix, h, need); v += (type === 'pick' ? 1 : 0.6) * Math.log(f.f);
+      const p = Math.exp(v); z += p; out.push({ hero: h, p, lane: f.lane });
+    }
+    out.forEach(o => { o.p /= z || 1; }); return out.sort((x, y) => y.p - x.p);
+  }
+
+  const zh = id => X.name[id] || id;
+  function known(good, bad) { return (X.data.matchups || []).filter(m => m.type === 'counter' && m.good === good && m.bad === bad && m.confidence !== '低'); }
+  function pairs(a, c) { return (X.data.matchups || []).filter(m => m.type === 'synergy' && m.confidence !== '低' && ((m.good === a && m.with === c) || (m.good === c && m.with === a))); }
+
+  function explain(o, st) {
+    const ix = X.ix, h = o.hero, rs = [], targets = []; let hl = null, warn = null;
+    if (st.type === 'pick') {
+      for (const e of st.opp) {
+        for (const m of known(h, e)) { rs.push({ kind: 'counter', w: 9, text: `克制${zh(e)}：${m.why_zh}`, url: m.source_url, source: `${m.source_type}・${m.date}` }); hl = 'counter'; targets.push(e); }
+        const c = ix.resp[e + '>' + h];
+        if (c && c.hit >= 3 && c.hit / Math.max(c.exp, 0.01) >= 1.6) rs.push({ kind: 'data', w: 6 + c.hit / 10, text: `職業隊看到${zh(e)}後接這隻 ${c.hit} 次，比平常多（${c.wins} 勝）` });
+        const bad = known(e, h);
+        if (bad.length) { warn = `會被${zh(e)}克制`; rs.push({ kind: 'counter', w: 8, text: `小心：${zh(e)}打它有利。${bad[0].why_zh}`, url: bad[0].source_url, source: `${bad[0].source_type}・${bad[0].date}` }); }
+        const v = ix.vs[h + '>' + e];
+        if (v && v.g >= 5) rs.push({ kind: 'data', w: 2, text: `對上${zh(e)}：${v.w} 勝 ${v.g - v.w} 敗` });
+      }
+      for (const a of st.own) {
+        for (const m of pairs(h, a)) { rs.push({ kind: 'synergy', w: 7, text: `搭${zh(a)}：${m.why_zh}`, url: m.source_url, source: `${m.source_type}・${m.date}` }); if (!hl) { hl = 'synergy'; targets.push(a); } }
+        const c = ix.syn[a + '>' + h];
+        if (c && c.hit >= 3 && c.hit / Math.max(c.exp, 0.01) >= 1.6) { rs.push({ kind: 'data', w: 5 + c.hit / 10, text: `職業隊有${zh(a)}時常搭這隻：${c.hit} 次（${c.wins} 勝）` }); if (!hl) { hl = 'synergy'; targets.push(a); } }
+      }
+    } else {
+      for (const a of st.own) for (const m of known(h, a)) { rs.push({ kind: 'counter', w: 9, text: `它克制我們的${zh(a)}：${m.why_zh}`, url: m.source_url, source: `${m.source_type}・${m.date}` }); hl = 'counter'; targets.push(a); }
+      for (const [tab, seen, who] of [[ix.banOwn, st.own, '自己有'], [ix.banOpp, st.opp, '對面有']]) for (const a of seen) {
+        const c = tab[a + '>' + h]; if (c && c.hit >= 3 && c.hit / Math.max(c.exp, 0.01) >= 1.6) rs.push({ kind: 'data', w: 6, text: `${who}${zh(a)}時，職業隊常禁這隻：${c.hit} 次` });
+      }
+    }
+    const u = ix.use[h], N = ix.drafts.length;
+    if (st.type === 'ban') rs.push({ kind: 'data', w: 3, text: `${N} 場裡被禁 ${u.bans} 場、上場 ${u.games} 次` });
+    else {
+      if (u.games >= 10 && u.wins / u.games >= 0.58) rs.push({ kind: 'data', w: 4, text: `這屆勝率高：${u.wins} 勝 ${u.games - u.wins} 敗` });
+      rs.push({ kind: 'data', w: 1, text: `這屆上場 ${u.games} 次、${u.wins} 勝，被禁 ${u.bans} 場` });
+    }
+    (X.data.matchups || []).filter(m => m.type === 'draft_tip' && m.good === h && m.confidence !== '低').slice(0, 2).forEach(m => rs.push({ kind: 'caster', w: 3.5, text: m.why_zh, url: m.source_url, source: `${m.source_type}・${m.date}` }));
+    rs.sort((x, y) => y.w - x.w);
+    return { highlight: hl, highlightTargets: [...new Set(targets)], warn, reasons: rs.map(({ w, ...k }) => k) };
+  }
+
+  function basis(st) {
+    const evs = X.ix.ev.filter(e => e.type === st.type && e.side === st.side && e.n === st.n);
+    const eq = (a, c) => a.length === c.length && a.every(x => c.includes(x));
+    const revealed = st.own.length + st.opp.length;
+    if (st.free) return { level: 'general', games: X.ix.drafts.length, text: `看世界賽 ${X.ix.drafts.length} 場的第一輪禁角` };
+    if (!revealed) { const g = new Set(evs.map(e => e.d.id)).size; return { level: 'general', games: g, text: `還沒人選角，看整屆同一手的 ${g} 場` }; }
+    const ex = new Set(evs.filter(e => eq(e.own, st.own) && eq(e.opp, st.opp)).map(e => e.d.id));
+    if (ex.size) return { level: 'exact', games: ex.size, text: `有 ${ex.size} 場前面選的角色一模一樣，再加類似局面一起算` };
+    const need = Math.max(1, Math.ceil(revealed / 2));
+    const near = new Set(X.ix.ev.filter(e => e.type === st.type && st.own.filter(x => e.own.includes(x)).length + st.opp.filter(x => e.opp.includes(x)).length >= need).map(e => e.d.id));
+    if (near.size) return { level: 'similar', games: near.size, text: `類似局面 ${near.size} 場（已出現的角色有一半以上相同）` };
+    return { level: 'general', games: X.ix.drafts.length, text: '這個組合比賽沒出現過，用個別角色的關係推算' };
+  }
+
+  function stateAt(format, picks) {
+    const steps = FORMATS[format].steps; let i = 0; while (i < steps.length && picks[i] !== undefined && picks[i] !== null && picks[i] !== '') i++;
+    /* 中間跳過的（null）視為沒禁：以最後一個有填的下一格為準 */
+    let last = -1; picks.forEach((p, k) => { if (p !== undefined) last = k; }); i = Math.max(i, last + 1);
+    return i;
+  }
+  function recommend({ format, picks, stepIndex }) {
+    format = FORMATS[format] ? format : 'ranked'; const steps = FORMATS[format].steps, i = stepIndex === undefined ? stateAt(format, picks) : stepIndex;
+    if (i >= steps.length) return { done: true, summary: summary(format, picks) };
+    const s = steps[i], own = [], opp = [], used = new Set(picks.filter((h, k) => h && k !== i)); let n = 0;
+    let g = i; while (g > 0 && steps[g - 1].side === s.side && steps[g - 1].type === s.type) g--;
+    steps.forEach((t, k) => { if (k >= i) return; if (t.type === s.type) n++; if (t.type === 'pick' && picks[k]) (t.side === s.side ? own : opp).push(picks[k]); });
+    if (format !== 'pro' && s.type === 'ban') n = Math.min(n, 3);
+    const free = !!FORMATS[format].freeBans && s.type === 'ban'; if (free) n = 0;
+    const st = { type: s.type, side: s.side, n, own, opp, used, free }, all = score(X.ix, st);
+    let top = all.slice(0, 6);
+    /* 有來源的克制關係，就算機率沒進前六也換掉第六名，讓它看得到 */
+    if (s.type === 'pick') {
+      const extra = all.slice(6, 30).find(o => o.p >= 0.004 && opp.some(e => known(o.hero, e).length) && !opp.some(e => known(e, o.hero).length));
+      if (extra && !top.some(o => opp.some(e => known(o.hero, e).length))) top = [...top.slice(0, 5), extra];
+    }
+    const items = top.map(o => { const u = X.ix.use[o.hero]; return { hero: o.hero, prob: o.p, games: u.games, wins: u.wins, lane: o.lane, ...explain(o, st) }; });
+    return { stepIndex: i, side: s.side, type: s.type, basis: basis(st), items };
+  }
+  function summary(format, picks) {
+    const steps = FORMATS[format].steps, t = { blue: [], red: [] }; steps.forEach((s, k) => { if (s.type === 'pick' && picks[k]) t[s.side].push(picks[k]); });
+    const out = [];
+    for (const s of ['blue', 'red']) {
+      const need = openLanes(X.ix, t[s]), hard = LANES.filter((_, k) => need[k] > 0.6 && t[s].length === 5), me = s === 'blue' ? '藍方' : '紅方';
+      const adv = []; for (const a of t[s]) for (const e of t[other(s)]) if (known(a, e).length) adv.push(`${zh(a)}克制${zh(e)}`);
+      if (adv.length) out.push(`${me}優勢：${adv.join('、')}`);
+      if (hard.length) out.push(`${me}可能缺${hard.map(l => LANE_ZH[l]).join('、')}`);
+    }
+    if (!out.length) out.push('沒有找到有來源的明顯克制，兩邊看操作。');
+    return out;
+  }
+  function init(data) { X = { data, name: Object.fromEntries(data.heroes.map(h => [h.id, h.zh])) }; X.ix = build(data); }
+  root.Engine = { FORMATS, LANES, LANE_ZH, recommend, init, _build: build, _score: score, _events: events, _P: P };
+  if (root.DATA) init(root.DATA);
+})(typeof window !== 'undefined' ? window : globalThis);

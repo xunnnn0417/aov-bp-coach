@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#14181e">
+<title>傳說對決 BP 教練</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<p id="demo" class="demo" hidden></p>
+
+<main id="start" class="start" hidden>
+  <h1>傳說對決 BP 教練</h1>
+  <p>這場你是哪一方？</p>
+  <div class="start-sides">
+    <button type="button" class="blue" data-side="blue">我是藍方</button>
+    <button type="button" class="red" data-side="red">我是紅方</button>
+  </div>
+  <button type="button" class="mic js-mic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4Zm7-4a7 7 0 0 1-14 0M12 18v4"/></svg><span></span></button>
+  <p class="strip js-strip" aria-live="polite"></p>
+  <a class="link" href="stats.html">數據表</a>
+</main>
+
+<main id="app" class="app" hidden>
+  <header class="top">
+    <h1>BP 教練</h1>
+    <button type="button" id="sideBtn"></button>
+    <a class="link" href="stats.html">數據表</a>
+    <button type="button" id="resetBtn">重來</button>
+    <button type="button" id="setBtn">設定</button>
+  </header>
+
+  <div class="board">
+    <section id="blue" class="team blue"></section>
+    <section id="red" class="team red"></section>
+    <div class="turnbox">
+      <div id="turn" class="turn">
+        <div id="turnText" class="turn-text" role="status"></div>
+        <button type="button" class="mic js-mic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4Zm7-4a7 7 0 0 1-14 0M12 18v4"/></svg><span></span></button>
+        <button type="button" id="undoBtn">上一步</button>
+      </div>
+      <p class="strip js-strip" aria-live="polite"></p>
+    </div>
+  </div>
+
+  <section id="recs" class="recs"></section>
+
+  <section id="picker" class="picker">
+    <div class="picker-head">
+      <h2>全部角色</h2>
+      <input id="q" type="search" placeholder="打名字找角色" aria-label="打名字找角色" autocomplete="off" enterkeyhint="done">
+    </div>
+    <div id="lanes" class="lanes" role="group" aria-label="依路線篩選"></div>
+    <div id="grid" class="grid"></div>
+    <p id="none" class="none" hidden>找不到這隻，換個字試試</p>
+  </section>
+</main>
+
+<div id="ask" class="ask" role="dialog" aria-label="你說的是哪一隻" hidden></div>
+<div id="toast" class="toast" role="status" hidden><span></span><button type="button">復原</button></div>
+
+<dialog id="settings" class="settings">
+  <h2>設定</h2>
+  <fieldset><legend>禁選順序</legend><div id="formats"></div></fieldset>
+  <h3>資料</h3>
+  <p id="meta"></p>
+  <h3>語音</h3>
+  <p>可以說：「藍方禁若伊」「對面選提米跟伊格」「上一步」「重來」。語音會送到瀏覽器廠商辨識。</p>
+  <div class="settings-end"><button type="button" id="setClose">關閉</button></div>
+</dialog>
+
+<script src="data.js"></script>
+<script src="engine.js"></script>
+<script src="voice.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
