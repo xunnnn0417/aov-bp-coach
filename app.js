@@ -30,7 +30,7 @@
 
   /* ---------- 狀態 ---------- */
   const KEY = 'aov-bp-v2';
-  // picks[i]：角色 id；null＝空格或跳過。
+  // picks[i]：角色 id；null＝空格或沒禁。
   // 照順序的賽制：長度就是輪到第幾手。排位賽：前 freeBans 格是沒有先後的禁角，banDone 之後才照順序選。
   const free = f => FORMATS[f].freeBans || 0;
   const blank = f => ({ format: f, picks: Array(free(f)).fill(null), banDone: false });
@@ -60,7 +60,9 @@
   const label = s => SIDE[s.side] + TYPE[s.type];
   const banSlots = side => steps().map((s, i) => i).filter(i => i < freeN() && steps()[i].side === side);
   const emptyBan = (side, picks = state.picks) => banSlots(side).find(i => !picks[i]) ?? -1;
-  const target = () => edit ?? (banning() ? emptyBan(state.banSide) : state.picks.length);
+  /* 選角被拿掉的空格要先補，才輪到下一手 */
+  const hole = () => state.picks.findIndex((p, i) => !p && steps()[i]?.type === 'pick');
+  const target = () => edit ?? (banning() ? emptyBan(state.banSide) : hole() >= 0 ? hole() : state.picks.length);
   const untouched = () => !state.picks.some(Boolean) && state.picks.length <= freeN() && !state.banDone;
 
   function change(patch, keepHistory) {
@@ -86,7 +88,7 @@
   }
   function setSide(side) {
     if (state.mySide === side) return toast(`你是${SIDE[side]}`);
-    const first = !state.mySide;
+    const first = !state.mySide; if (first) history = []; // 新的一場，上一步不要退回上一場
     change({ mySide: side, ...(banning() && emptyBan(side) >= 0 ? { banSide: side } : {}) }, first);
     if (!first) toast(`換成：我是${SIDE[side]}`, true);
   }
@@ -104,6 +106,7 @@
   function put(id, i, keepHistory) {
     if (i < 0 || i >= steps().length) return;
     const picks = state.picks.slice(); picks[i] = id;
+    while (picks.length > freeN() && !picks[picks.length - 1] && steps()[picks.length - 1].type === 'pick') picks.pop(); // 拿掉最後一手＝回到那一手
     const patch = { picks };
     if (banning()) {
       const side = steps()[i].side, next = emptyBan(side, picks) >= 0 ? side : other(side);
@@ -183,10 +186,10 @@
         if (s.side !== side) return;
         const isFree = i < freeN(), id = state.picks[i], filled = i < state.picks.length;
         const where = isFree ? `${label(s)}角` : `第 ${i + 1 - freeN()} 手 ${label(s)}`;
-        const say = where + (id ? ` ${zh(id)}，點一下可以改` : i === now ? ' 現在填這裡' : isFree ? ' 空的' : filled ? ' 跳過，點一下可以改' : ' 還沒到');
+        const say = where + (id ? ` ${zh(id)}，點一下可以改` : i === now ? ' 現在填這裡' : isFree ? ' 空的' : filled ? ' 沒禁，點一下可以改' : ' 還沒到');
         slots[s.type].push(btn({
           className: `slot ${s.type}${i === now ? ' now' : lit(i) ? ' now2' : ''}${id ? ' has' : ''}`, disabled: !filled, 'aria-label': say, title: say, 'data-k': 'slot' + i, on: () => startEdit(i),
-        }, id ? face(id) : el('span', { className: 'num' }, isFree ? '' : filled ? '跳過' : String(i + 1 - freeN())), s.type === 'pick' && el('span', { className: 'nm' }, id ? zh(id) : '')));
+        }, id ? face(id) : el('span', { className: 'num' }, isFree ? '' : filled && s.type === 'ban' ? '沒禁' : String(i + 1 - freeN())), s.type === 'pick' && el('span', { className: 'nm' }, id ? zh(id) : '')));
       });
       $(side).replaceChildren(
         el('h2', {}, el('span', {}, SIDE[side][0], el('span', { className: 'fang' }, '方')), side === state.mySide && el('b', {}, '我')),
@@ -227,7 +230,7 @@
 
   const recIndex = () => target();
   function recommend(i) {
-    try { return Engine.recommend({ format: state.format, picks: state.picks.slice(), mySide: state.mySide, stepIndex: i, lane, mine: steps()[i].side === state.mySide }); }
+    try { return Engine.recommend({ format: state.format, picks: state.picks.slice(), mySide: state.mySide, stepIndex: i, lane, mine: steps()[i]?.side === state.mySide }); }
     catch (e) { console.error(e); return null; }
   }
 
@@ -296,7 +299,7 @@
   function summary(r) {
     const team = side => el('div', { className: 'sum ' + side }, el('h3', {}, SIDE[side], side === state.mySide && el('b', {}, '我')),
       el('ul', {}, steps().map((s, i) => [s, state.picks[i]]).filter(([s]) => s.side === side && s.type === 'pick').map(([, id]) =>
-        el('li', {}, id ? face(id) : '', el('b', {}, id ? zh(id) : '跳過'), id && el('i', {}, LANE[mainLane(HERO.get(id))] || '')))));
+        el('li', {}, id ? face(id) : '', el('b', {}, id ? zh(id) : '沒禁'), id && el('i', {}, LANE[mainLane(HERO.get(id))] || '')))));
     return [el('div', { className: 'recs-head' }, el('h2', {}, '雙方陣容')),
       el('div', { className: 'sums' }, team('blue'), team('red')),
       el('ul', { className: 'sum-notes' }, (r?.summary || []).map(t => el('li', {}, t))),

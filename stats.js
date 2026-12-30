@@ -24,8 +24,8 @@ function see(){ if(!st.hero){const L=T.filter(r=>r.pick&&inLane(r.hero)&&(!st.q|
  <div class="cols"><div><h3>對面看到${z}，下一手選什麼</h3><p class="note">${x.seen} 次有拍到下一手${x.last?`，另外 ${x.last} 次是最後一手才選`:''}。勝敗是接招那隊的。</p>${small(x.next,'選的次數','接招那隊')}</div>
  <div><h3>常跟${z}同隊</h3><p class="note">勝敗是這兩隻一起上場時的。</p>${small(x.mate,'同隊次數','一起時')}</div>
  <div><h3>${z}對上誰</h3><p class="note">勝敗是${z}這邊的。整隊的輸贏，不代表單挑強弱。</p>${small(x.vs,'對上次數',z+'這邊')}</div>
- <div><h3>誰克制${z}</h3><p class="note">選手康特表和攻略的說法，不是比賽統計。</p>${cnt(h,false)}</div>
- <div><h3>${z}克制誰</h3><p class="note">選手康特表和攻略的說法，不是比賽統計。</p>${cnt(h,true)}</div></div>`;}
+ <div><h3>誰克制${z}</h3><p class="note">職業選手康特表的說法，不是比賽統計。</p>${cnt(h,false)}</div>
+ <div><h3>${z}克制誰</h3><p class="note">職業選手康特表的說法，不是比賽統計。</p>${cnt(h,true)}</div></div>`;}
 function step(){let n={bluepick:0,redpick:0,blueban:0,redban:0};return `<p class="note">依照比賽順序，每一手職業隊最常做的選擇。</p>`+D.drafts[0].seq.map((q,i)=>{const s=S.step(i),k=++n[q.side+q.type];return `<div class="stepbox"><h3>第 ${i+1} 手　<span class="${q.side[0]}">${q.side==='blue'?'藍方':'紅方'}第 ${k} ${q.type==='ban'?'禁':'選'}</span></h3><div class="row">${s.list.slice(0,6).map(r=>`<button type="button" class="mini" data-hero="${r.hero}">${img(r.hero)}<span>${esc(H[r.hero].zh)}<br><span class="dim">${r.n} 次 ${pc(r.n/s.n)}</span></span></button>`).join('')}</div></div>`}).join('');}
 function games(){const L=D.drafts.filter(d=>!st.gq||d.seq.some(x=>x.hero===st.gq)||['blue','red'].some(s=>Object.values(d.lanes[s]).includes(st.gq))).sort((a,b)=>new Date(b.date)-new Date(a.date)||b.id.localeCompare(a.id));
  const p=x=>x.hero?`<div class="p ${x.type} ${x.hero===st.gq?'on':''}">${img(x.hero)}${esc(H[x.hero].zh)}</div>`:'<div class="p dim">沒拍到先後</div>';

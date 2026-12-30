@@ -283,7 +283,7 @@
     if (i >= steps.length) return { done: true, summary: summary(format, picks) };
     const s = steps[i], own = [], opp = [], used = new Set(picks.filter((h, k) => h && k !== i)); let n = 0;
     let g = i; while (g > 0 && steps[g - 1].side === s.side && steps[g - 1].type === s.type) g--;
-    steps.forEach((t, k) => { if (k >= i) return; if (t.type === s.type) n++; if (t.type === 'pick' && picks[k]) (t.side === s.side ? own : opp).push(picks[k]); });
+    steps.forEach((t, k) => { if (k === i) return; if (k < i && t.type === s.type) n++; if (t.type === 'pick' && picks[k]) (t.side === s.side ? own : opp).push(picks[k]); });
     if (format !== 'pro' && s.type === 'ban') n = Math.min(n, 3);
     const free = !!FORMATS[format].freeBans && s.type === 'ban'; if (free) n = 0;
     const st = { type: s.type, side: s.side, n, own, opp, used, free, lane: LANES.includes(lane) ? lane : '' }, all = score(X.ix, st);
