@@ -200,6 +200,8 @@
     if (/^(shang yi bu ?){1,3}$/.test(py)) return { cmd: 'undo' };
     if (/^(全部|整个|从头)?(重来|重新来|重新来过|重新开始|重置|清空|全部清掉|全部清空)$/.test(core)) return { cmd: 'reset' };
 
+    if (/^(都|全部)?(禁完|禁好|开始选角|开始选|开始选人)$/.test(core)) return { cmd: 'bansdone' };
+
     // 「我是藍方」「對面是紅方」
     const s = segs.filter(x => x.kind !== 'fill' || /是/.test(x.text));
     const linked = segs.some(x => /^(是|当|换|打|在|选)$/.test(x.text));
@@ -346,13 +348,18 @@
   function create(on) {
     if (!Rec) return null;
     let rec = null, want = false, quick = 0, startedAt = 0, lastText = '', lastAt = 0, timer = 0;
+    let worked = false, pending = ''; // worked：這次按下後有成功聽到過；pending：聽到一半、還沒定案的字
     const state = (s, msg) => on.state && on.state(s, msg);
+    const fail = msg => { want = false; clearTimeout(timer); state('error', msg); };
+    /* 瀏覽器每隔一陣子會自己斷線，這裡默默接回去；want 沒變之前畫面一律維持「正在聽」 */
     function begin() {
-      rec = new Rec();
+      const me = rec = new Rec();
       rec.lang = 'zh-TW'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 5;
       startedAt = Date.now();
       let done = -1; // 有些手機瀏覽器會把同一段結果重送
       rec.onresult = e => {
+        if (rec !== me) return;
+        worked = true;
         let live = '';
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const r = e.results[i];
@@ -364,27 +371,35 @@
           const now = Date.now();
           if (alts[0] === lastText && now - lastAt < 1500) continue;
           lastText = alts[0]; lastAt = now;
-          on.final(alts);
+          on.final(alts, false);
         }
-        if (live) on.interim(live);
+        pending = live.trim();
+        if (pending) on.interim(pending);
       };
       rec.onerror = e => {
-        if (e.error === 'no-speech' || e.error === 'aborted') return;
-        want = false;
-        state('error', { 'not-allowed': '沒有麥克風權限，請在網址列旁邊打開', 'service-not-allowed': '這個瀏覽器不給用語音，請用 Chrome 或 Edge 開', 'audio-capture': '找不到麥克風', network: '語音辨識連不上網路' }[e.error] || '語音辨識出錯了，再按一次試試');
+        if (rec !== me || !want || e.error === 'no-speech' || e.error === 'aborted') return;
+        if (e.error === 'network' && worked) return; // 剛剛還好好的，多半是網路抖一下，接回去就好
+        fail({
+          'not-allowed': '沒有麥克風權限：按網址列旁邊的圖示，允許麥克風，再按一次語音',
+          'service-not-allowed': '這個視窗不給用語音，請用 Chrome 或 Edge 開這一頁',
+          'audio-capture': '找不到麥克風，請確認有接上',
+          network: '這個視窗連不到語音辨識，請用 Chrome 或 Edge 開這一頁；已經是的話檢查網路',
+          'language-not-supported': '這個瀏覽器不支援中文語音，請用 Chrome 或 Edge 開',
+        }[e.error] || `語音用不了（${e.error}），再按一次試試`);
       };
       rec.onend = () => {
-        if (!want) { state('off'); return; }
-        quick = Date.now() - startedAt < 1000 ? quick + 1 : 0; // 一直秒斷就別無限重開
-        if (quick > 4) { want = false; state('error', '語音一直斷線，再按一次試試'); return; }
-        timer = setTimeout(() => { if (want) begin(); }, 250);
+        if (rec !== me || !want) return; // 是自己按停止，或已經顯示錯誤原因了
+        if (pending) { const t = pending; pending = ''; on.final([t], true); } // 斷線時講到一半的字別弄丟
+        quick = Date.now() - startedAt < 1500 ? quick + 1 : 0; // 一直秒斷就別無限重開
+        if (quick > 5) return fail('語音一直斷線，請用 Chrome 或 Edge 開，或檢查網路後再按一次');
+        timer = setTimeout(() => { if (want) begin(); }, quick ? 300 * quick : 80);
       };
-      try { rec.start(); } catch (err) { want = false; state('error', '語音打不開，再按一次試試'); }
+      try { rec.start(); } catch (err) { fail('語音打不開，再按一次試試'); }
     }
     return {
       get on() { return want; },
-      start() { if (want) return; want = true; quick = 0; clearTimeout(timer); state('on'); begin(); },
-      stop() { want = false; clearTimeout(timer); try { rec && rec.stop(); } catch (e) { /* 已經停了 */ } state('off'); },
+      start() { if (want) return; want = true; quick = 0; worked = false; pending = ''; clearTimeout(timer); state('on'); begin(); },
+      stop() { if (!want) return; want = false; clearTimeout(timer); try { rec && rec.stop(); } catch (e) { /* 已經停了 */ } state('off'); },
     };
   }
 

@@ -1,6 +1,7 @@
 (async function () {
   'use strict';
   const $ = id => document.getElementById(id);
+  const all = q => document.querySelectorAll(q);
 
   /* ---------- 載入資料（正式版載不到才用示範資料） ---------- */
   const load = src => new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error(src)); document.head.append(s); });
@@ -17,70 +18,116 @@
   const LANES = [['slayer', '凱撒路'], ['jungle', '打野'], ['mid', '中路'], ['dragon', '魔龍路'], ['support', '輔助']];
   const LANE = Object.fromEntries(LANES);
   const SIDE = { blue: '藍方', red: '紅方' }, TYPE = { ban: '禁', pick: '選' };
+  const other = s => s === 'blue' ? 'red' : 'blue';
   const zh = id => HERO.get(id)?.zh || id;
-  const wide = matchMedia('(min-width: 1100px)');
+
+  /* 這屆出場次數＝上場＋被禁；主要路線＝最常走的那一路 */
+  const laneCount = (h, l) => h?.lanes?.[l] || 0;
+  const USES = new Map(heroes.map(h => [h.id, LANES.reduce((a, [l]) => a + laneCount(h, l), 0)]));
+  for (const d of DATA.drafts || []) for (const e of d.seq || []) if (e.type === 'ban' && USES.has(e.hero)) USES.set(e.hero, USES.get(e.hero) + 1);
+  const mainLane = h => LANES.map(x => x[0]).reduce((a, b) => laneCount(h, b) > laneCount(h, a) ? b : a, '');
+  const byUse = (a, b) => USES.get(b.id) - USES.get(a.id);
 
   /* ---------- 狀態 ---------- */
-  const KEY = 'aov-bp-v1';
-  // picks[i]：角色 id；null＝這手跳過。長度就是目前輪到第幾手
-  let state = { format: Object.keys(FORMATS)[0], mySide: null, picks: [] };
-  let history = [], voiceUsed = false;
-  let edit = null, lane = '', openRec = null;
+  const KEY = 'aov-bp-v2';
+  // picks[i]：角色 id；null＝空格或跳過。
+  // 照順序的賽制：長度就是輪到第幾手。排位賽：前 freeBans 格是沒有先後的禁角，banDone 之後才照順序選。
+  const free = f => FORMATS[f].freeBans || 0;
+  const blank = f => ({ format: f, picks: Array(free(f)).fill(null), banDone: false });
+  let state = { ...blank(Object.keys(FORMATS)[0]), mySide: null, banSide: 'blue' };
+  let history = [], voiceUsed = false, tab = 'recs', lane = '';
+  let edit = null, openRec = null, showBans = false;
 
-  const valid = s => s && FORMATS[s.format] && (s.mySide === null || SIDE[s.mySide]) && Array.isArray(s.picks) &&
-    s.picks.length <= FORMATS[s.format].steps.length && s.picks.every(p => p === null || HERO.has(p));
+  const valid = s => !!s && !!FORMATS[s.format] && (s.mySide === null || !!SIDE[s.mySide]) && !!SIDE[s.banSide] && typeof s.banDone === 'boolean' &&
+    Array.isArray(s.picks) && s.picks.length <= FORMATS[s.format].steps.length && s.picks.every(p => p === null || HERO.has(p)) &&
+    (!free(s.format) || (s.banDone ? s.picks.length >= free(s.format) : s.picks.length === free(s.format)));
   try {
+    localStorage.removeItem('aov-bp-v1'); // 舊版存檔格式不同，直接丟掉
     const old = JSON.parse(localStorage.getItem(KEY));
-    if (valid(old?.state)) { state = old.state; history = (old.history || []).filter(valid); }
+    if (valid(old?.state)) {
+      state = old.state;
+      history = Array.isArray(old.history) ? old.history.filter(valid) : [];
+      if (old.tab === 'picker') tab = 'picker';
+      if (LANE[old.lane]) lane = old.lane;
+    }
     voiceUsed = !!old?.voiceUsed;
   } catch (e) { /* 存檔壞了就從頭開始 */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ state, history, voiceUsed })); } catch (e) { /* 無痕模式可能不給存 */ } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ state, history, voiceUsed, tab, lane })); } catch (e) { /* 無痕模式可能不給存 */ } };
 
   const steps = () => FORMATS[state.format].steps;
-  const target = () => edit ?? state.picks.length;
+  const freeN = () => free(state.format);
+  const banning = () => freeN() > 0 && !state.banDone;
   const label = s => SIDE[s.side] + TYPE[s.type];
+  const banSlots = side => steps().map((s, i) => i).filter(i => i < freeN() && steps()[i].side === side);
+  const emptyBan = (side, picks = state.picks) => banSlots(side).find(i => !picks[i]) ?? -1;
+  const target = () => edit ?? (banning() ? emptyBan(state.banSide) : state.picks.length);
+  const untouched = () => !state.picks.some(Boolean) && state.picks.length <= freeN() && !state.banDone;
 
   function change(patch, keepHistory) {
     if (!keepHistory) history = [...history, state].slice(-60);
     state = { ...state, ...patch };
-    edit = null; openRec = null;
-    save(); render();
+    edit = null; openRec = null; showBans = false;
+    save(); render(); $('recs').scrollTop = 0;
   }
   function undo() {
     if (!history.length) return toast('沒有上一步了');
     state = history[history.length - 1]; history = history.slice(0, -1);
-    edit = null; openRec = null; closeAsk();
+    edit = null; openRec = null; showBans = false; closeAsk();
     save(); render(); toast('退回上一步了');
   }
   function reset(newGame) {
     closeAsk();
-    if (!state.picks.length && !newGame) return toast('已經是空的了');
-    change({ picks: [], ...(newGame ? { mySide: null } : {}) });
-    toast('已經清空，重新開始', true);
+    if (untouched() && !newGame) return toast('已經是空的了');
+    change({ ...blank(state.format), banSide: state.mySide || 'blue', ...(newGame ? { mySide: null } : {}) });
+    setTab('recs'); toast('已經清空，重新開始', true);
   }
   function setSide(side) {
     if (state.mySide === side) return toast(`你是${SIDE[side]}`);
     const first = !state.mySide;
-    change({ mySide: side }, first);
+    change({ mySide: side, ...(banning() && emptyBan(side) >= 0 ? { banSide: side } : {}) }, first);
     if (!first) toast(`換成：我是${SIDE[side]}`, true);
   }
-  /* 填進目前這一手。回傳有沒有填成功 */
-  function put(id, keepHistory) {
-    const i = target();
-    if (i >= steps().length) return false;
+  function setFormat(f) {
+    if (!FORMATS[f] || f === state.format) return;
+    const had = !untouched();
+    closeAsk(); change({ ...blank(f), banSide: state.mySide || 'blue' }, !state.mySide);
+    if (state.mySide) toast(had ? '賽制換了，禁選已清空' : '賽制換了', true);
+  }
+  function bansDone() {
+    if (!banning()) return toast('現在不是禁角階段');
+    closeAsk(); change({ banDone: true }); setTab('recs');
+  }
+  /* 把角色放進第 i 格 */
+  function put(id, i, keepHistory) {
+    if (i < 0 || i >= steps().length) return;
     const picks = state.picks.slice(); picks[i] = id;
-    change({ picks }, keepHistory);
-    return true;
+    const patch = { picks };
+    if (banning()) {
+      const side = steps()[i].side, next = emptyBan(side, picks) >= 0 ? side : other(side);
+      if (emptyBan(next, picks) >= 0) patch.banSide = next; else { patch.banDone = true; tab = 'recs'; } // 兩邊都禁滿就開始選
+    } else tab = 'recs';
+    change(patch, keepHistory);
   }
-  function tap(id) {
-    const s = steps()[target()];
-    if (!s || state.picks.includes(id)) return;
-    closeAsk();
-    put(id);
-    toast(`${label(s)} ${zh(id)}`, true);
-    clearSearch();
-    if (!wide.matches) scrollTo(0, 0);
+  /* 點角色：放進目前這一格；從「建議你禁」點的一律放我方 */
+  function tap(id, fromRecs) {
+    if (state.picks.includes(id)) return;
+    let i = target();
+    if (fromRecs && banning() && !(edit !== null && steps()[edit].side === state.mySide)) {
+      i = emptyBan(state.mySide);
+      if (i < 0) return toast('我方禁滿了，要改就點上面那一格');
+    }
+    closeAsk(); put(id, i); clearSearch();
   }
+  function startEdit(i) {
+    closeAsk(); openRec = null;
+    if (banning() && !state.picks[i]) { edit = null; state = { ...state, banSide: steps()[i].side }; save(); } // 點空的禁角格＝切到那一邊
+    else edit = edit === i ? null : i;
+    if (edit !== null) setTab('picker'); else render();
+  }
+  function setTab(t) { tab = t; save(); render(); }
+
+  /* 正在操作時，先別讓頁面自動重新整理 */
+  Object.defineProperty(window, 'BP_BUSY', { configurable: true, get: () => !!(voice?.on || $('q').value || $('settings').open || !$('ask').hidden || edit !== null) });
 
   /* ---------- 小工具 ---------- */
   function el(tag, props, ...kids) {
@@ -88,15 +135,15 @@
     for (const [k, v] of Object.entries(props || {})) {
       if (v === null || v === undefined || v === false) continue;
       if (k === 'on') n.addEventListener('click', v);
-      else if (k in n && k !== 'list') n[k] = v;
+      else if (k in n) n[k] = v;
       else n.setAttribute(k, v);
     }
     n.append(...kids.flat().filter(x => x !== null && x !== undefined && x !== false));
     return n;
   }
   const btn = (props, ...kids) => el('button', { type: 'button', ...props }, ...kids);
-  function face(id, cls) {
-    const h = HERO.get(id), box = el('span', { className: 'face ' + (cls || '') });
+  function face(id) {
+    const h = HERO.get(id), box = el('span', { className: 'face' });
     const img = el('img', { src: h?.img || '', alt: '', loading: 'lazy', decoding: 'async', draggable: false });
     img.onerror = () => { box.textContent = zh(id).slice(0, 1); };
     box.append(img);
@@ -113,51 +160,83 @@
   function render() {
     const focus = document.activeElement?.dataset?.k;
     $('start').hidden = !!state.mySide; $('app').hidden = !state.mySide;
-    if (state.mySide) { renderBoard(); renderTurn(); renderRecs(); renderGrid(); }
+    $('rankedRow').hidden = !FORMATS.ranked; $('ranked').checked = state.format === 'ranked';
+    if (state.mySide) {
+      $('app').dataset.tab = tab;
+      for (const b of all('[data-tab]')) if (b.tagName === 'BUTTON') b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
+      for (const b of all('.js-undo')) b.disabled = !history.length;
+      renderBoard(); renderTurn(); renderRecs(); renderGrid();
+    }
     if (focus) document.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   }
 
   function renderBoard() {
-    $('sideBtn').textContent = '換邊'; $('sideBtn').title = `你現在是${SIDE[state.mySide]}，按一下換邊`;
+    const now = target(), step = steps()[now], inBan = step?.type === 'ban';
+    const anyPick = steps().some((s, i) => s.type === 'pick' && i < state.picks.length);
+    $('board').className = 'board' + (inBan && !anyPick ? ' no-picks' : '') + (inBan || showBans ? '' : ' mini-bans');
+    $('sideBtn').title = `你現在是${SIDE[state.mySide]}，按一下換邊`;
     for (const side of ['blue', 'red']) {
       const slots = { ban: [], pick: [] };
       steps().forEach((s, i) => {
         if (s.side !== side) return;
-        const id = state.picks[i], filled = i < state.picks.length, now = i === target();
-        const say = `第 ${i + 1} 手 ${label(s)}` + (id ? ` ${zh(id)}，點一下可以改` : filled ? ' 跳過，點一下可以改' : now ? ' 現在輪到這裡' : ' 還沒到');
+        const isFree = i < freeN(), id = state.picks[i], filled = i < state.picks.length;
+        const where = isFree ? `${label(s)}角` : `第 ${i + 1 - freeN()} 手 ${label(s)}`;
+        const say = where + (id ? ` ${zh(id)}，點一下可以改` : i === now ? ' 現在填這裡' : isFree ? ' 空的' : filled ? ' 跳過，點一下可以改' : ' 還沒到');
         slots[s.type].push(btn({
-          className: `slot ${s.type}${now ? ' now' : ''}${id ? ' has' : ''}`, disabled: !filled, 'aria-label': say, title: say, 'data-k': 'slot' + i,
-          on: () => { edit = edit === i ? null : i; openRec = null; closeAsk(); render(); if (edit !== null && !wide.matches) scrollTo(0, 0); },
-        }, id ? face(id) : el('span', { className: 'num' }, filled ? '跳過' : String(i + 1)), s.type === 'pick' && el('span', { className: 'nm' }, id ? zh(id) : '')));
+          className: `slot ${s.type}${i === now ? ' now' : ''}${id ? ' has' : ''}`, disabled: !filled, 'aria-label': say, title: say, 'data-k': 'slot' + i, on: () => startEdit(i),
+        }, id ? face(id) : el('span', { className: 'num' }, isFree ? '' : filled ? '跳過' : String(i + 1 - freeN())), s.type === 'pick' && el('span', { className: 'nm' }, id ? zh(id) : '')));
       });
       $(side).replaceChildren(
-        el('h2', {}, SIDE[side], side === state.mySide && el('b', {}, '我')),
+        el('h2', {}, el('span', {}, SIDE[side][0], el('span', { className: 'fang' }, '方')), side === state.mySide && el('b', {}, '我')),
         el('div', { className: 'picks' }, slots.pick),
-        el('div', { className: 'bans', 'aria-label': '禁角' }, slots.ban));
+        el('div', { className: 'bans', role: 'group', 'aria-label': SIDE[side] + '禁角' }, slots.ban));
     }
-    $('undoBtn').disabled = !history.length;
+    $('minis').replaceChildren(...['blue', 'red'].map(side => {
+      const ids = steps().map((s, i) => s.side === side && s.type === 'ban' ? state.picks[i] : null).filter(Boolean);
+      return btn({ className: side, 'aria-expanded': String(showBans), 'aria-label': `${SIDE[side]}禁角：${ids.map(zh).join('、') || '沒有'}，點一下可以改`, on: () => { showBans = !showBans; render(); } },
+        el('span', {}, '禁'), ids.length ? ids.map(face) : el('small', {}, '沒有'));
+    }));
   }
 
   function renderTurn() {
     const i = target(), s = steps()[i], box = $('turn');
+    if (edit !== null) {
+      const id = state.picks[edit], bansLeft = banning();
+      box.className = 'turn editing ' + s.side;
+      return box.replaceChildren(
+        el('div', { className: 'turn-text', role: 'status' }, el('small', {}, `改${label(s)}角`), el('strong', {}, id ? zh(id) : '選一隻')),
+        id && btn({ on: () => { put(null, edit); if (!bansLeft) toast(`拿掉${zh(id)}了`, true); } }, '拿掉'),
+        btn({ on: () => { edit = null; setTab('recs'); } }, '不改了'));
+    }
+    if (banning()) {
+      box.className = 'turn banning';
+      const toggle = side => btn({ className: 'fill ' + side, 'data-k': 'fill' + side, 'aria-pressed': String(state.banSide === side), disabled: emptyBan(side) < 0, on: () => { closeAsk(); state = { ...state, banSide: side }; save(); render(); } },
+        el('b', {}, side === state.mySide ? '填我方禁角' : '填對面禁角'), el('small', {}, `${banSlots(side).filter(k => state.picks[k]).length}/${banSlots(side).length}`));
+      return box.replaceChildren(toggle(state.mySide), toggle(other(state.mySide)), btn({ className: 'go', 'data-k': 'go', on: bansDone }, el('b', {}, '禁完了'), el('small', {}, '開始選角')));
+    }
     box.className = 'turn ' + (s ? s.side : 'done');
-    if (!s) return $('turnText').replaceChildren(el('strong', {}, '選完了'));
-    let a = i, b = i; const same = k => steps()[k]?.side === s.side && steps()[k]?.type === s.type;
+    if (!s) return box.replaceChildren(el('div', { className: 'turn-text', role: 'status' }, el('strong', {}, '選完了')));
+    let a = i, b = i; const same = k => k >= freeN() && steps()[k]?.side === s.side && steps()[k]?.type === s.type;
     while (same(a - 1)) a--; while (same(b + 1)) b++;
-    const run = b > a ? `，連${TYPE[s.type]} ${i - a + 1}／${b - a + 1}` : '';
-    $('turnText').replaceChildren(
-      el('small', {}, edit !== null ? `改第 ${i + 1} 手` : `第 ${i + 1}／${steps().length} 手${run}`),
-      el('strong', {}, edit !== null ? '改' : '輪到', el('em', {}, SIDE[s.side]), s.type === 'ban' ? '禁角' : '選角'));
+    box.replaceChildren(el('div', { className: 'turn-text', role: 'status' },
+      el('small', {}, `第 ${i + 1 - freeN()}／${steps().length - freeN()} 手` + (b > a ? `，連${TYPE[s.type]} ${i - a + 1}／${b - a + 1}` : '')),
+      el('strong', {}, '輪到', el('em', {}, SIDE[s.side] + (s.side === state.mySide ? '（我）' : '（對面）')), s.type === 'ban' ? '禁角' : '選角')));
   }
 
-  function recommend() {
-    try { return Engine.recommend({ format: state.format, picks: state.picks.slice(), mySide: state.mySide, stepIndex: target() }); }
+  /* 排位賽禁角階段的建議永遠是給我方的 */
+  function recIndex() {
+    if (!banning()) return target();
+    if (edit !== null && steps()[edit].side === state.mySide) return edit;
+    const i = emptyBan(state.mySide);
+    return i >= 0 ? i : banSlots(state.mySide).pop();
+  }
+  function recommend(i) {
+    try { return Engine.recommend({ format: state.format, picks: state.picks.slice(), mySide: state.mySide, stepIndex: i }); }
     catch (e) { console.error(e); return null; }
   }
 
   function renderRecs() {
-    const box = $('recs'), s = steps()[target()], r = recommend();
-    $('picker').hidden = !s;
+    const box = $('recs'), i = recIndex(), s = steps()[i], r = recommend(i);
     $('app').classList.toggle('is-done', !s);
     if (!s) { box.className = 'recs'; return box.replaceChildren(...summary(r)); }
     const mine = s.side === state.mySide;
@@ -166,11 +245,10 @@
     box.className = `recs ${s.side} ${mine ? 'mine' : 'theirs'}`;
     box.replaceChildren(
       el('div', { className: 'recs-head' }, el('h2', {}, title), items.length > 0 && el('span', {}, '出現機率')),
-      r?.basis ? el('p', { className: 'basis ' + r.basis.level }, basisText(r.basis)) : '',
-      items.length ? el('ol', {}, items.map(x => recRow(x, s))) : el('p', { className: 'none' }, '這一手算不出建議，直接從下面選'),
-      el('div', { className: 'recs-end' },
-        edit !== null && btn({ on: () => { edit = null; render(); } }, '不改了'),
-        btn({ on: () => { closeAsk(); put(null); toast(`${SIDE[s.side]}這手跳過`, true); } }, s.type === 'ban' ? '這手沒禁，跳過' : '這手不知道，跳過')));
+      r?.basis ? el('p', { className: 'basis' }, basisText(r.basis)) : '',
+      items.length ? el('ol', {}, items.map(x => recRow(x, s))) : el('p', { className: 'none' }, '這一手算不出建議，直接從全部角色選'),
+      edit === null && !banning() ? el('div', { className: 'recs-end' },
+        btn({ on: () => { closeAsk(); put(null, target()); toast(`${SIDE[s.side]}這手跳過`, true); } }, s.type === 'ban' ? '這手沒禁，跳過' : '這手不知道，跳過')) : '');
   }
   const basisText = b => b.text || { exact: `完全一樣的局面 ${b.games} 場`, similar: `類似局面 ${b.games} 場`, general: `整體 ${b.games} 場` }[b.level] || '';
 
@@ -180,7 +258,7 @@
     const few = x.games > 0 && x.games < 5;
     const pct = x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
     return el('li', { className: `rec ${x.highlight || ''} ${open ? 'open' : ''}` },
-      btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: `填進${label(s)}`, on: () => tap(x.hero) },
+      btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: `填進${label(s)}`, on: () => tap(x.hero, true) },
         face(x.hero),
         el('span', { className: 'rec-mid' },
           el('span', { className: 'rec-name' }, el('b', {}, zh(x.hero)), LANE[x.lane] && el('i', {}, LANE[x.lane]),
@@ -190,7 +268,7 @@
           x.warn && el('span', { className: 'warn' }, x.warn)),
         el('span', { className: 'rec-num' }, el('b', {}, pct),
           el('small', {}, x.games ? `${x.wins} 勝 / ${x.games} 場` : '沒有場數'), few && el('small', { className: 'few' }, '場數少'))),
-      btn({ className: 'rec-more', 'data-k': 'more' + x.hero, 'aria-expanded': String(open), 'aria-label': `${zh(x.hero)}的全部理由`, on: () => { openRec = open ? null : x.hero; renderRecs(); document.querySelector(`[data-k="more${CSS.escape(x.hero)}"]`)?.focus({ preventScroll: true }); } }, open ? '收起' : '理由'),
+      btn({ className: 'rec-more', 'data-k': 'more' + x.hero, 'aria-expanded': String(open), 'aria-label': `${zh(x.hero)}的全部理由`, on: () => { openRec = open ? null : x.hero; render(); } }, open ? '收起' : '理由'),
       open && el('ul', { className: 'reasons' }, reasons.map(q => el('li', {}, el('span', { className: 'kind ' + q.kind }, KIND[q.kind] || '說明'),
         el('span', {}, q.text, /^https?:\/\//.test(q.url || '') && el('a', { href: q.url, target: '_blank', rel: 'noopener noreferrer' }, q.source ? `來源：${q.source}` : '看來源'), !q.url && q.source && el('small', {}, `來源：${q.source}`))))));
   }
@@ -202,102 +280,125 @@
     return [el('div', { className: 'recs-head' }, el('h2', {}, '雙方陣容')),
       el('div', { className: 'sums' }, team('blue'), team('red')),
       el('ul', { className: 'sum-notes' }, (r?.summary || []).map(t => el('li', {}, t))),
-      el('div', { className: 'recs-end' }, btn({ className: 'primary', on: () => { reset(true); scrollTo(0, 0); } }, '再來一場'))];
+      el('div', { className: 'recs-end' }, btn({ className: 'primary', on: () => reset(true) }, '再來一場'))];
   }
-  const laneCount = (h, l) => h.lanes?.[l] || 0;
-  const mainLane = h => LANES.map(x => x[0]).reduce((a, b) => laneCount(h, b) > laneCount(h, a) ? b : a, laneCount(h, 'slayer') ? 'slayer' : LANES.map(x => x[0]).find(l => laneCount(h, l)) || '');
 
-  /* ---------- 角色選擇區 ---------- */
+  /* ---------- 全部角色 ---------- */
   const tiles = new Map(heroes.map(h => [h.id, btn({ className: 'tile', 'data-k': 'tile' + h.id, on: () => tap(h.id) }, face(h.id), el('span', { className: 'nm' }, h.zh))]));
-  $('lanes').append(...[['', '全部'], ...LANES].map(([k, t]) => btn({ 'data-lane': k, on: () => { lane = k; renderGrid(); $('grid').scrollTop = 0; } }, t)));
-  let shown = [];
+  $('lanes').append(...[['', '全部'], ...LANES].map(([k, t]) => btn({ 'data-lane': k, on: () => { lane = k; save(); renderGrid(); $('grid').scrollTop = 0; } }, t)));
+  /* 全部：每隻只出現在最常走的那一路；單一路線：主要走這路的在前，偶爾也走的另外一段 */
+  function sections(q) {
+    if (q) {
+      const found = Voice.search(q, heroes).map(id => HERO.get(id));
+      return [['', lane ? found.filter(h => laneCount(h, lane)) : found]];
+    }
+    const sorted = heroes.slice().sort(byUse);
+    if (lane) return [[LANE[lane], sorted.filter(h => mainLane(h) === lane)], ['偶爾也走這路', sorted.filter(h => mainLane(h) !== lane && laneCount(h, lane))]];
+    return [...LANES.map(([k, t]) => [t, sorted.filter(h => mainLane(h) === k)]), ['這屆沒出場', sorted.filter(h => !mainLane(h))]];
+  }
+  let shownKey = null, shown = [];
   function renderGrid() {
-    const s = steps()[target()], q = $('q').value.trim();
+    const q = $('q').value.trim(), s = steps()[target()], key = lane + '|' + q;
     for (const b of $('lanes').children) b.setAttribute('aria-pressed', String(b.dataset.lane === lane));
-    let list = q ? Voice.search(q, heroes).map(id => HERO.get(id)) : heroes;
-    if (lane) { list = list.filter(h => laneCount(h, lane) > 0); if (!q) list = list.slice().sort((a, b) => laneCount(b, lane) - laneCount(a, lane)); }
-    const same = list.length === shown.length && list.every((h, i) => h === shown[i]);
-    for (const h of list) {
-      const i = state.picks.indexOf(h.id), t = tiles.get(h.id);
-      t.disabled = i >= 0;
-      t.className = 'tile' + (i >= 0 ? ' used' : '');
-      t.setAttribute('aria-label', h.zh + (i >= 0 ? `，已經${steps()[i].type === 'ban' ? '被禁' : '被選'}` : ''));
-      t.dataset.used = i >= 0 ? (steps()[i].type === 'ban' ? '已禁' : '已選') : '';
+    if (key !== shownKey) {
+      const parts = sections(q).filter(x => x[1].length);
+      shownKey = key; shown = parts.flatMap(x => x[1]);
+      $('grid').replaceChildren(...parts.flatMap(([t, list]) => [...(t ? [el('h3', {}, t)] : []), ...list.map(h => tiles.get(h.id))]));
+      $('none').hidden = shown.length > 0;
+    }
+    for (const h of shown) {
+      const i = state.picks.indexOf(h.id), t = tiles.get(h.id), how = i < 0 ? '' : steps()[i].type === 'ban' ? '已禁' : '已選';
+      t.disabled = i >= 0 || !s;
+      t.classList.toggle('used', i >= 0);
+      t.dataset.used = how;
+      t.setAttribute('aria-label', h.zh + (how && '，' + how));
       t.title = s && i < 0 ? `${label(s)} ${h.zh}` : h.zh;
     }
-    if (!same) { $('grid').replaceChildren(...list.map(h => tiles.get(h.id))); shown = list; }
-    $('none').hidden = list.length > 0;
   }
   function clearSearch() { if ($('q').value) { $('q').value = ''; renderGrid(); } }
   $('q').addEventListener('input', renderGrid);
   $('q').addEventListener('keydown', e => {
     if (e.key !== 'Enter' || e.isComposing) return;
-    const free = shown.filter(h => !state.picks.includes(h.id));
-    if ($('q').value.trim() && free.length === 1) { tap(free[0].id); if (!wide.matches) $('q').blur(); }
-    else if (free.length > 1) toast('還有好幾隻，直接點頭像');
+    const left = shown.filter(h => !state.picks.includes(h.id));
+    if ($('q').value.trim() && left.length === 1) { tap(left[0].id); if (matchMedia('(pointer: coarse)').matches) $('q').blur(); }
+    else if (left.length > 1) toast('還有好幾隻，直接點頭像');
   });
 
   /* ---------- 語音 ---------- */
-  let queue = [], batch = null; // batch：這句話已經填了哪些（一次復原整句）
-  const say = (msg, cls) => { for (const n of document.querySelectorAll('.js-strip')) { n.textContent = msg; n.className = 'strip js-strip ' + (cls || ''); } };
+  let voice = null, queue = [], batch = null; // batch：這句話已經填了哪些（一次復原整句）
+  const say = (msg, cls) => { $('strip').textContent = msg; $('strip').className = 'strip ' + (cls || ''); };
+  const heard = (t, tail) => say('聽到：' + (t.length > 26 ? '…' + t.slice(-26) : t) + (tail || ''), 'live');
   const idleHint = () => voiceUsed ? '' : '語音會送到瀏覽器廠商辨識';
 
   function closeAsk() { queue = []; batch = null; $('ask').hidden = true; }
-  function hear(alts) {
+  function hear(alts, cut) {
     closeAsk(); $('toast').hidden = true;
     const r = Voice.parseAlternatives(alts, { heroes, mySide: state.mySide });
     if (r.cmd) {
-      say(`聽到：${alts[0]}`, 'live');
-      if (r.cmd === 'undo') undo(); else if (r.cmd === 'reset') reset(); else setSide(r.side);
+      heard(alts[0]);
+      if (r.cmd === 'undo') undo(); else if (r.cmd === 'reset') reset(); else if (r.cmd === 'bansdone') bansDone(); else setSide(r.side);
       return;
     }
-    say(`聽到：${alts[0]}${r.length ? '' : '（沒有填）'}`, 'live');
-    if (!r.length) return;
-    if (!state.mySide) return toast('先選你是藍方還是紅方');
-    queue = r; batch = []; runQueue();
+    heard(alts[0], r.length ? '' : '（沒有填）');
+    if (!r.length || !state.mySide) return;
+    queue = cut ? r.map(x => ({ ...x, sure: false })) : r; // 斷線時沒聽完整的，問過才填
+    batch = []; runQueue();
+  }
+  /* 這句話要填哪一格；填不了就回傳原因 */
+  function slotFor(item) {
+    if (banning()) {
+      if (item.type === 'pick') return { why: '還在禁角，先按「禁完了」再選' };
+      const side = item.side || (edit !== null ? steps()[edit].side : state.banSide);
+      const i = edit !== null && steps()[edit].side === side ? edit : emptyBan(side);
+      return i >= 0 ? { i } : { why: `${SIDE[side]}禁滿了` };
+    }
+    const i = target(), s = steps()[i];
+    if (!s) return { why: '已經選完了' };
+    if ((item.side && item.side !== s.side) || (item.type && item.type !== s.type)) return { why: `現在輪到${label(s)}` };
+    return { i };
   }
   function runQueue() {
     const notes = [];
     while (queue.length) {
-      const item = queue[0], s = steps()[target()];
-      if (!s) { notes.push('已經選完了'); queue = []; break; }
-      const top = item.candidates[0].id;
+      const item = queue[0], top = item.candidates[0].id;
       if (item.sure && state.picks.includes(top)) { notes.push(`${zh(top)}已經有了`); queue.shift(); continue; }
-      if ((item.side && item.side !== s.side) || (item.type && item.type !== s.type)) {
-        notes.push(`現在輪到${label(s)}，${item.sure ? zh(top) : '這句'}沒有填`); queue = []; break;
+      const { i, why } = slotFor(item);
+      if (why) { notes.push(`${why}，${item.sure ? zh(top) : '這句'}沒有填`); queue = []; break; }
+      if (!item.sure) {
+        if (item.candidates.every(c => state.picks.includes(c.id))) { queue.shift(); continue; }
+        ask(item, i); break;
       }
-      if (!item.sure) { if (item.candidates.some(c => !state.picks.includes(c.id))) { ask(item, s); break; } queue.shift(); continue; }
-      queue.shift(); fillFromVoice(top, s);
+      queue.shift(); fillFromVoice(top, i);
     }
     const did = batch.reduce((out, [k, n]) => { const last = out[out.length - 1]; if (last && last[0] === k) last[1].push(n); else out.push([k, [n]]); return out; }, []).map(([k, n]) => `${k} ${n.join('、')}`);
     const msg = [...did, ...notes].join('；');
     if (msg) toast(msg, did.length > 0);
   }
-  function fillFromVoice(id, s) {
-    put(id, batch.length > 0);
-    batch.push([label(s), zh(id)]);
+  function fillFromVoice(id, i) {
+    batch.push([label(steps()[i]), zh(id)]);
+    put(id, i, batch.length > 1);
     clearSearch();
   }
-  function ask(item, s) {
+  function ask(item, i) {
     $('ask').replaceChildren(
-      el('p', {}, el('strong', {}, `${label(s)}：你說的是哪一隻？`)),
-      el('div', { className: 'ask-list' }, item.candidates.map(c => btn({ disabled: state.picks.includes(c.id), on: () => { $('ask').hidden = true; queue.shift(); fillFromVoice(c.id, s); runQueue(); } }, face(c.id), el('span', {}, zh(c.id))))),
+      el('p', {}, el('strong', {}, `${label(steps()[i])}：你說的是哪一隻？`)),
+      el('div', { className: 'ask-list' }, item.candidates.map(c => btn({ disabled: state.picks.includes(c.id), on: () => { $('ask').hidden = true; queue.shift(); fillFromVoice(c.id, i); runQueue(); } }, face(c.id), el('span', {}, zh(c.id))))),
       btn({ className: 'ask-no', on: () => { closeAsk(); toast('沒有填'); } }, '都不是'));
     $('ask').hidden = false;
   }
 
-  const voice = Voice.create({
-    interim: t => say(`聽到：${t}`, 'live'),
+  voice = Voice.create({
+    interim: t => heard(t),
     final: hear,
     state: (s, msg) => {
       const on = s === 'on';
-      for (const b of document.querySelectorAll('.js-mic')) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.lastElementChild.textContent = on ? '停止' : '語音'; }
-      if (on) { say('正在聽，直接說「藍方禁若伊」', 'live'); if (!voiceUsed) { voiceUsed = true; save(); } }
+      for (const b of all('.js-mic')) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.lastElementChild.textContent = on ? '停止' : '語音'; }
+      if (on) { say('正在聽，直接說「對面禁拓冥」', 'live'); if (!voiceUsed) { voiceUsed = true; save(); } }
       else if (s === 'error') say(msg, 'bad');
       else say(idleHint());
     },
   });
-  for (const b of document.querySelectorAll('.js-mic')) {
+  for (const b of all('.js-mic')) {
     b.lastElementChild.textContent = '語音';
     b.disabled = !voice;
     if (voice) b.addEventListener('click', () => voice.on ? voice.stop() : voice.start());
@@ -305,22 +406,19 @@
   say(voice ? idleHint() : '這個瀏覽器不能用語音，請用 Chrome 或 Edge 開');
 
   /* ---------- 按鈕 ---------- */
-  for (const b of document.querySelectorAll('[data-side]')) b.addEventListener('click', () => setSide(b.dataset.side));
-  $('sideBtn').addEventListener('click', () => setSide(state.mySide === 'blue' ? 'red' : 'blue'));
-  $('undoBtn').addEventListener('click', undo);
-  $('resetBtn').addEventListener('click', () => { reset(); scrollTo(0, 0); });
+  for (const b of all('button[data-side]')) b.addEventListener('click', () => setSide(b.dataset.side));
+  for (const b of all('button[data-tab]')) b.addEventListener('click', () => setTab(b.dataset.tab));
+  for (const b of all('.js-undo')) b.addEventListener('click', undo);
+  $('ranked').addEventListener('change', e => setFormat(e.target.checked ? 'ranked' : 'pro'));
+  $('sideBtn').addEventListener('click', () => setSide(other(state.mySide)));
+  $('resetBtn').addEventListener('click', () => reset());
   $('toast').lastElementChild.addEventListener('click', undo);
   $('setBtn').addEventListener('click', () => {
     $('formats').replaceChildren(...Object.entries(FORMATS).map(([k, f]) => el('label', {}, el('input', { type: 'radio', name: 'format', value: k, checked: k === state.format }), el('span', {}, f.label))));
     $('meta').textContent = [meta.event, meta.games ? `${meta.games} 場` : '', meta.updated && `更新：${meta.updated}`, meta.note].filter(Boolean).join('　') || '沒有資料說明';
     $('settings').showModal();
   });
-  $('formats').addEventListener('change', e => {
-    if (!FORMATS[e.target.value] || e.target.value === state.format) return;
-    const had = state.picks.length > 0;
-    closeAsk(); change({ format: e.target.value, picks: [] });
-    toast(had ? '順序換了，禁選已清空' : '順序換了', true);
-  });
+  $('formats').addEventListener('change', e => setFormat(e.target.value));
   $('setClose').addEventListener('click', () => $('settings').close());
   $('settings').addEventListener('click', e => { if (e.target === $('settings')) $('settings').close(); });
 
