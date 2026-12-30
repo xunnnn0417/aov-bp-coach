@@ -88,7 +88,7 @@
   }
   function setSide(side) {
     if (state.mySide === side) return toast(`你是${SIDE[side]}`);
-    const first = !state.mySide; if (first) history = []; // 新的一場，上一步不要退回上一場
+    const first = !state.mySide; if (first) { history = []; hideToast(); } // 新的一場，上一步不要退回上一場
     change({ mySide: side, ...(banning() && emptyBan(side) >= 0 ? { banSide: side } : {}) }, first);
     if (!first) toast(`換成：我是${SIDE[side]}`, true);
   }
@@ -151,6 +151,7 @@
     return box;
   }
   let toastTimer = 0;
+  const hideToast = () => { $('toast').hidden = true; };
   function toast(msg, canUndo) {
     const t = $('toast'); clearTimeout(toastTimer);
     t.firstElementChild.textContent = msg; t.lastElementChild.hidden = !canUndo; t.hidden = false;
@@ -187,7 +188,7 @@
         if (s.side !== side) return;
         const isFree = i < freeN(), id = state.picks[i], filled = i < state.picks.length;
         const where = isFree ? `${label(s)}角` : `第 ${i + 1 - freeN()} 手 ${label(s)}`;
-        const say = where + (id ? ` ${zh(id)}，點一下可以改` : i === now ? ' 現在填這裡' : isFree ? ' 空的' : filled ? ' 沒禁，點一下可以改' : ' 還沒到');
+        const say = where + (id ? ` ${zh(id)}，點一下可以改` : i === now ? ' 現在填這裡' : isFree ? ' 空的' : filled ? (s.type === 'ban' ? ' 沒禁，點一下可以改' : ' 還沒選') : ' 還沒到');
         slots[s.type].push(btn({
           className: `slot ${s.type}${i === now ? ' now' : lit(i) ? ' now2' : ''}${id ? ' has' : ''}`, disabled: !filled, 'aria-label': say, title: say, 'data-k': 'slot' + i, on: () => startEdit(i),
         }, id ? face(id) : el('span', { className: 'num' }, isFree ? '' : filled && s.type === 'ban' ? '沒禁' : String(i + 1 - freeN())), s.type === 'pick' && el('span', { className: 'nm' }, id ? zh(id) : '')));
@@ -243,9 +244,11 @@
     const mine = s.side === state.mySide;
     const title = mine ? (s.type === 'ban' ? '建議你禁' : '建議你選') : (s.type === 'ban' ? (banning() ? '對面禁了誰？' : '對面可能會禁') : '對面可能會選');
     const items = (r?.items || []).filter(x => HERO.has(x.hero) && !state.picks.includes(x.hero));
-    recIds = new Set(items.map(x => x.hero));
+    const chain = edit === null && r?.chain && HERO.has(r.chain.hero) ? r.chain : null, mineNow = mine && s.type === 'pick';
+    recIds = new Set(items.map(x => x.hero)); if (chain && mineNow) recIds.add(chain.hero);
     box.className = `recs ${s.side} ${mine ? 'mine' : 'theirs'}`;
     box.replaceChildren(
+      chain ? el('ol', { className: 'chain-box' }, recRow(chain, s, !mineNow)) : '',
       el('div', { className: 'recs-head' }, el('h2', {}, title), btn({ className: 'help', on: openSettings }, '顏色說明'), items.length > 0 && el('span', {}, mine && s.type === 'pick' ? '加減分' : '出現機率')),
       r?.basis ? el('p', { className: 'basis' }, basisText(r.basis)) : '',
       r?.laneTaken ? el('p', { className: 'basis' }, `${mine ? '我方' : '對面'}看起來已經有人走${LANE[lane]}了`) : '',
@@ -273,24 +276,32 @@
     const say = ICON[k].t + (hero ? zh(hero) : '');
     return el('span', { className: `tag t-${k}${hero ? '' : ' solo'}`, title: say, role: 'img', 'aria-label': say }, hero && face(hero), el('span', { className: 'ic' }, svg));
   }
-  function recRow(x, s) {
+  const LINK = 'M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1-1';
+  function linkIcon() {
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24'); path.setAttribute('d', LINK); svg.append(path); return el('span', { className: 'chain-ic', 'aria-hidden': 'true' }, svg);
+  }
+  /* prep＝現在輪到對面，只給我先準備，點了不會填進對面 */
+  function recRow(x, s, prep) {
     const open = openRec === x.hero, reasons = x.reasons || [];
     const few = x.games > 0 && x.games < 5;
     const pts = x.points || [], sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
-    const pct = s.side === state.mySide && s.type === 'pick' ? sign(x.score) : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
+    const pct = x.chain || (s.side === state.mySide && s.type === 'pick') ? sign(x.score) : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
     const tags = (x.tags || []).slice().sort((a, b) => ICON[a.k].o - ICON[b.k].o).slice(0, 4);
-    return el('li', { className: `rec${x.grade === null || x.grade === undefined ? '' : ' g' + x.grade}${open ? ' open' : ''}` },
-      btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: `填進${label(s)}`, on: () => tap(x.hero) },
+    return el('li', { className: `rec${x.grade === null || x.grade === undefined || s.side !== state.mySide ? '' : ' g' + x.grade}${open ? ' open' : ''}${x.chain ? ' prism' : ''}` },
+      x.chain && linkIcon(),
+      btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: prep ? '還沒輪到你，先準備' : `填進${label(s)}`, on: () => prep ? toast(`還沒輪到你，下一手先準備${zh(x.hero)}`) : tap(x.hero) },
+        x.chain && el('span', { className: 'chain-t' }, prep ? '下一手先準備' : '連鎖：現在就選', el('b', {}, `跟${zh(x.chain.hero)}一起 ${x.chain.wins} 勝 ${x.chain.games - x.chain.wins} 敗`)),
         face(x.hero),
         el('span', { className: 'rec-mid' },
           el('span', { className: 'rec-name' }, el('b', {}, zh(x.hero)), LANE[x.lane] && el('i', {}, LANE[x.lane]),
             LOOK ? tags.map(t => badge(t.k, t.hero)) : x.highlight && el('mark', { className: x.highlight }, `${x.highlight === 'counter' ? '克制' : '搭'} ${x.highlightTargets.map(zh).join('、')}`),
-            x.grade === 1 && el('mark', {}, '最推薦')),
+            x.grade === 1 && !x.chain && (s.side === state.mySide ? el('mark', {}, '最推薦') : el('mark', { className: 'foe' }, '對面拿到會很強'))),
           pts.length ? el('span', { className: 'why pts' }, pts.map(q => el('span', { className: q.v > 0 ? 'up' : 'down' }, el('b', {}, sign(q.v)), q.text))) : reasons[0] && el('span', { className: 'why' }, reasons[0].text),
           !LOOK && x.safe && el('span', { className: 'safe' }, '剋星不在了'),
           !LOOK && x.warn && el('span', { className: 'warn' }, x.warn)),
         el('span', { className: 'rec-num' }, el('b', {}, pct),
-          el('small', {}, x.games ? `${x.wins} 勝 / ${x.games} 場` : '沒有場數'), few && el('small', { className: 'few' }, '場數少')),
+          el('small', {}, x.games ? `整屆 ${x.wins} 勝 ${x.games - x.wins} 敗` : '沒有場數'), few && el('small', { className: 'few' }, '場數少')),
         x.combo && el('span', { className: 'combo' }, face(x.combo.hero), el('span', {}, x.combo.when === 'now' ? '這兩手一起拿' : '後面再補', el('b', {}, zh(x.combo.hero)), ` ${x.combo.wins} 勝 ${x.combo.games - x.combo.wins} 敗`))),
       btn({ className: 'rec-more', 'data-k': 'more' + x.hero, 'aria-expanded': String(open), 'aria-label': `${zh(x.hero)}的全部理由`, on: () => { openRec = open ? null : x.hero; render(); } }, open ? '收起' : '理由'),
       open && el('ul', { className: 'reasons' }, pts.map(q => el('li', {}, el('span', { className: 'kind ' + (q.v > 0 ? 'up' : 'down') }, `${sign(q.v)} 分`), el('span', {}, q.text + q.more))), reasons.map(q => el('li', {}, el('span', { className: 'kind ' + q.kind }, KIND[q.kind] || '說明'),

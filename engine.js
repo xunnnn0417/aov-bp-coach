@@ -210,6 +210,8 @@
     (X.data.matchups || []).filter(m => m.type === 'draft_tip' && m.good === h && m.confidence !== '低').slice(0, 2).forEach(m => rs.push({ kind: 'caster', w: 3.5, text: m.why_zh, url: m.source_url, source: `${m.source_type}・${m.date}` }));
     rs.sort((x, y) => y.w - x.w);
     const gr = st.type === 'ban' ? null : gradeOf(h, st, o.lane), grade = gr && gr.grade;
+    /* 標籤要跟加減分一致：扣分的對象不能又寫「搭」或「克制」 */
+    if (gr) { const minus = new Set(gr.points.filter(q => q.v < 0).map(q => q.hero)), ok = targets.filter(t => !minus.has(t)); targets.splice(0, targets.length, ...ok); if (!ok.length) hl = null; for (let k = tags.length; k--;) if (tags[k].k === 'link' && minus.has(tags[k].hero)) tags.splice(k, 1); }
     return { highlight: hl, highlightTargets: [...new Set(targets)], warn, safe, tags, grade, score: gr ? gr.score : 0, points: gr ? gr.points : [], reasons: rs.map(({ w, ...k }) => k) };
   }
 
@@ -244,7 +246,7 @@
     }
   }
   /* 一起上場的戰績好不好：至少 3 場，場數少的往五成拉。2 很好、1 不錯、0 普通、負的就是反過來 */
-  function level(c) { if (!c || c.g < 3) return 0; const e = (c.w - c.g / 2) / (c.g + 8), z = Math.abs(e); return Math.sign(e) * (z >= 0.12 ? 2 : z >= 0.06 ? 1 : 0); }
+  function level(c) { if (!c || c.g < 3) return 0; const e = (c.w - c.g / 2) / (c.g + 8), z = Math.abs(e); return Math.sign(e) * (z >= 0.12 ? (c.g < 5 ? 1 : 2) : z >= 0.06 ? 1 : 0); } // 不到 5 場最多算一級
   /* 加分扣分（使用者定的規則，tests/points_check.js 用沒看過的比賽驗證過一級比一級高、綠色以上都過五成）：
      對面每一隻：好打 +2／很好打或選手說剋 +3，反過來扣一樣多；每個隊友：搭 +1／很搭 +2，不搭扣一樣多；自己勝率只有 +1／-1
      1 紅＝7 分以上，好打兩隻以上又搭到隊友；2 橘＝6 分以上；3 黃＝4 分以上（橘黃都要至少兩個優點）；4 綠＝有加到分；0 灰＝沒加到分 */
@@ -256,11 +258,11 @@
       const c = ix.foe[h + '+' + e]; let q = level(c), told = ''; q = q && Math.sign(q) * (Math.abs(q) + 1);
       if (known(h, e, lane).length) { if (q <= 0) { q = 3; told = '（選手說的）'; } }
       if (known(e, h, null, lane).length) { if (q >= 0) { q = -3; told = '（選手說的）'; } }
-      if (q) list.push({ v: q, text: `${q > 0 ? (q > 2 ? '很好打' : '好打') : (q < -2 ? '很難打' : '難打')}${zh(e)}`, more: told || rec(c) }); if (q > 0) up++;
+      if (q) list.push({ v: q, text: `${q > 0 ? (q > 2 ? '很好打' : '好打') : (q < -2 ? '很難打' : '難打')}${zh(e)}`, hero: e, more: told || rec(c) }); if (q > 0) up++;
     }
     for (const a of st.own) {
       const c = ix.duo[h + '+' + a], q = level(c);
-      if (q) list.push({ v: q, text: `跟${zh(a)}${q > 1 ? '很搭' : q > 0 ? '搭' : q < -1 ? '很不搭' : '不搭'}`, more: rec(c) }); if (q > 0) um++;
+      if (q) list.push({ v: q, text: `跟${zh(a)}${q > 1 ? '很搭' : q > 0 ? '搭' : q < -1 ? '很不搭' : '不搭'}`, hero: a, more: rec(c) }); if (q > 0) um++;
     }
     const r = u.games >= 8 ? u.wins / u.games : 0.5; if (r >= 0.52) list.push({ v: 1, text: '勝率高', more: rec({ g: u.games, w: u.wins }) }); else if (r < 0.46) list.push({ v: -1, text: '勝率低', more: rec({ g: u.games, w: u.wins }) });
     const score = list.reduce((x, y) => x + y.v, 0), n = up + um;
@@ -278,7 +280,19 @@
     }
     return best && { hero: best.hero, when: best.when, games: best.games, wins: best.wins };
   }
-  function recommend({ format, picks, stepIndex, lane, mine }) {
+  /* 連鎖：我方已選的角色（最近選的優先）最搭、現在還拿得到、對上對面也不吃虧的那一隻 */
+  function chainOf(own, opp, used, lane) {
+    const ix = X.ix;
+    for (const a of own.slice().reverse()) {
+      const la = LANES.reduce((m, l) => ((ix.lane[a] || {})[l] || 0) > ((ix.lane[a] || {})[m] || 0) ? l : m, LANES[0]), st = { type: 'pick', own, opp, used, lane: '' };
+      const c = partner(a, la, { ...st, own: own.filter(h => h !== a) }); if (!c) continue;
+      const l = fit(ix, c.hero, openLanes(ix, own)).lane, o = { hero: c.hero, lane: l }, x = explain(o, st), u = ix.use[c.hero];
+      if (x.score < 1 || (lane && l !== lane)) continue;
+      return { ...o, prob: 0, games: u.games, wins: u.wins, ...x, chain: { hero: a, games: c.games, wins: c.wins } };
+    }
+    return null;
+  }
+  function recommend({ format, picks, stepIndex, lane, mine, mySide }) {
     format = FORMATS[format] ? format : 'ranked'; const steps = FORMATS[format].steps, i = stepIndex === undefined ? stateAt(format, picks) : stepIndex;
     if (i >= steps.length) return { done: true, summary: summary(format, picks) };
     const s = steps[i], own = [], opp = [], used = new Set(picks.filter((h, k) => h && k !== i)); let n = 0;
@@ -298,9 +312,13 @@
     const items = top.map(o => { const u = X.ix.use[o.hero]; return { hero: o.hero, prob: o.p, games: u.games, wins: u.wins, lane: o.lane, ...explain(o, st) }; });
     if (s.type === 'pick') {
       const nxt = steps[i + 1], now = nxt && nxt.type === 'pick' && nxt.side === s.side && !picks[i + 1], later = steps.some((t, k) => k > i && t.type === 'pick' && t.side === s.side && !picks[k]);
-      if (later) items.forEach(x => { if (x.grade !== 0) x.combo = partner(x.hero, x.lane, st, now ? 'now' : 'later'); });
+      if (later) items.forEach(x => { if (x.grade === 0) return; const c = chainOf([...st.own, x.hero], st.opp, new Set([...st.used, x.hero]), ''); if (c && c.chain.hero === x.hero) x.combo = { hero: c.hero, when: now ? 'now' : 'later', games: c.chain.games, wins: c.chain.wins }; });
     }
-    return { stepIndex: i, side: s.side, type: s.type, basis: basis(st), items, laneTaken: !!st.lane && s.type === 'pick' && own.length > 0 && openLanes(X.ix, own)[LANES.indexOf(st.lane)] < 0.25 };
+    /* 我選完一隻，最搭的下一隻先跳出來；輪到對面時也先給我看，好準備預選 */
+    let chain = null; const left = mySide && steps.some((t, k) => k >= i && t.type === 'pick' && t.side === mySide && !picks[k]);
+    if (left) { const of = w => steps.map((t, k) => k !== i && t.type === 'pick' && t.side === w ? picks[k] : null).filter(Boolean); chain = chainOf(of(mySide), of(other(mySide)), used, mine && s.type === 'pick' ? st.lane : ''); }
+    if (chain && mine && s.type === 'pick') { const k = items.findIndex(x => x.hero === chain.hero); if (k >= 0) { chain = { ...items[k], chain: chain.chain }; items.splice(k, 1); } }
+    return { stepIndex: i, side: s.side, type: s.type, basis: basis(st), chain, items, laneTaken: !!st.lane && s.type === 'pick' && own.length > 0 && openLanes(X.ix, own)[LANES.indexOf(st.lane)] < 0.25 };
   }
   function summary(format, picks) {
     const steps = FORMATS[format].steps, t = { blue: [], red: [] }; steps.forEach((s, k) => { if (s.type === 'pick' && picks[k]) t[s.side].push(picks[k]); });

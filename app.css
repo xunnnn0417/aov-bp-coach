@@ -131,6 +131,18 @@ a { color: var(--blue); }
 .t-counter { --c: #ffc83d; } .t-link { --c: #5fd0b5; } .t-safe { --c: #8fb8ff; } .t-win { --c: #e6eaf0; } .t-danger, .t-unlink { --c: #a9b3c0; }
 .pts > span { margin-right: 10px; white-space: nowrap; } .pts b { margin-right: 3px; font-weight: 700; } .pts .up b, .kind.up { color: #6fdc9c; } .pts .down, .pts .down b, .kind.down { color: #ff9a9a; }
 .rec .why.pts { display: flex; flex-wrap: wrap; row-gap: 1px; overflow: visible; }
+/* 連鎖：炫彩流動外框 */
+@property --spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes prism { to { --spin: 360deg; } }
+.chain-box { margin: 11px 5px 8px 12px; }
+.rec-name mark.foe { background: #5b2b2b; color: #ffd9d4; }
+.rec.prism { position: relative; margin: 0; border: 3px solid transparent; border-radius: 10px;
+  background: linear-gradient(100deg, #2a1d3d, #14283a 55%, #1d3430) padding-box, conic-gradient(from var(--spin), #ff5fa2, #ffb84d, #fff27a, #6dffb0, #5fd4ff, #a98bff, #ff5fa2) border-box;
+  box-shadow: 0 0 14px rgb(170 140 255 / .55), 0 0 4px rgb(255 255 255 / .5); animation: prism 4s linear infinite; }
+.chain-ic { position: absolute; left: -10px; top: -10px; z-index: 1; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, #ffd1ec, #fff6b8 35%, #a9ffe0 65%, #b9c6ff); box-shadow: 0 0 0 2px #14181e; pointer-events: none; }
+.chain-ic svg { width: 18px; height: 18px; fill: none; stroke: #14181e; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.chain-t { grid-column: 1 / -1; padding-left: 16px; font-size: 14px; font-weight: 700; color: #fff; } .chain-t b { margin-left: 10px; font-weight: 400; color: #d9ecff; }
+@media (prefers-reduced-motion: reduce) { .rec.prism { animation: none; } }
 .combo { grid-column: 2 / -1; display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.3; margin-top: -4px; padding-bottom: 2px; color: #cfe9e2; } .combo .face { width: 22px !important; height: 22px; border-radius: 50%; flex: none; } .combo b { margin-left: 4px; color: var(--text); }
 .recs-head .help { min-height: 40px; padding: 0 8px; margin-right: auto; border: 0; background: none; color: var(--blue); font-size: 14px; font-weight: 400; }
 .legend { display: grid; gap: 8px; font-size: 15px; margin: 6px 0; } .legend li { display: flex; align-items: center; gap: 10px; }
