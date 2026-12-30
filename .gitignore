@@ -16,4 +16,7 @@
 !/stats_core.js
 !/robots.txt
 !/.nojekyll
+!/faces.css
+!/faces.js
+!/faces-*.webp
 !/img/

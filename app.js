@@ -143,7 +143,8 @@
   }
   const btn = (props, ...kids) => el('button', { type: 'button', ...props }, ...kids);
   function face(id) {
-    const h = HERO.get(id), box = el('span', { className: 'face' });
+    const h = HERO.get(id), box = el('span', { className: 'face' }), at = window.FACES?.[id];
+    if (at) { const i = el('i', { className: 'sp' }); i.style.backgroundPosition = `${at[0]}% ${at[1]}%`; box.append(i); return box; } // 130 張併成一張，一次載完
     const img = el('img', { src: h?.img || '', alt: '', loading: 'lazy', decoding: 'async', draggable: false });
     img.onerror = () => { box.textContent = zh(id).slice(0, 1); };
     box.append(img);

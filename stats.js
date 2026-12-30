@@ -3,7 +3,7 @@ const D=window.DATA,S=window.Stats,H=Object.fromEntries(D.heroes.map(h=>[h.id,h]
 const LZ={slayer:'凱撒路',jungle:'打野',mid:'中路',dragon:'魔龍路',support:'輔助'},pc=x=>x==null?'－':Math.round(x*100)+'%';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const lane=h=>Object.entries(H[h].lanes||{}).sort((a,b)=>b[1]-a[1]).map(x=>x[0])[0];
-const img=h=>`<img src="${H[h].img}" alt="" loading="lazy">`;
+const img=h=>{const at=window.FACES&&FACES[h];return at?`<i class="sp im" style="background-position:${at[0]}% ${at[1]}%"></i>`:`<img src="${H[h].img}" alt="" loading="lazy">`};
 const who=h=>`<button type="button" class="who" data-hero="${h}">${img(h)}<span>${esc(H[h].zh)}<br><small>${LZ[lane(h)]||''}</small></span></button>`;
 const T=S.table(),st={tab:'rate',sort:'presence',dir:-1,lane:'',hero:'',q:'',gq:''};
 try{Object.assign(st,JSON.parse(sessionStorage.getItem('bp-stats')||'{}'))}catch(e){}
