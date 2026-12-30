@@ -251,7 +251,7 @@ mark.synergy { background: none; color: var(--teal); padding: 0; }
   .rec:not(.open) .why { -webkit-line-clamp: 1; }
   .rec-num b { font-size: 18px; }
   .rec-more { min-height: 44px; }
-  .grid:not(.searching) .tile.in-recs { display: none; }
+  .grid:not(.searching) .tile.in-recs, .grid:not(.searching) h3.in-recs { display: none; }
   .recs-end { padding: 6px 0 2px; }
 }
 /* 矮螢幕（手機橫放）：改成整頁捲動，不然中間只剩一條縫 */

@@ -25,6 +25,7 @@
   const laneCount = (h, l) => h?.lanes?.[l] || 0;
   const USES = new Map(heroes.map(h => [h.id, LANES.reduce((a, [l]) => a + laneCount(h, l), 0)]));
   for (const d of DATA.drafts || []) for (const e of d.seq || []) if (e.type === 'ban' && USES.has(e.hero)) USES.set(e.hero, USES.get(e.hero) + 1);
+  const goes = (h, l) => laneCount(h, l) > 0 || !!h.routes?.includes(l);
   const mainLane = h => LANES.map(x => x[0]).reduce((a, b) => laneCount(h, b) > laneCount(h, a) ? b : a, '');
   const byUse = (a, b) => USES.get(b.id) - USES.get(a.id);
 
@@ -248,7 +249,7 @@
     recIds = new Set(items.map(x => x.hero)); if (chain && mineNow) recIds.add(chain.hero);
     box.className = `recs ${s.side} ${mine ? 'mine' : 'theirs'}`;
     box.replaceChildren(
-      chain ? el('ol', { className: 'chain-box' }, recRow(chain, s, !mineNow)) : '',
+      chain ? el('ol', { className: 'chain-box' }, recRow({ ...chain, top: items.every(x => (x.score || 0) <= chain.score) }, s, !mineNow)) : '',
       el('div', { className: 'recs-head' }, el('h2', {}, title), btn({ className: 'help', on: openSettings }, '顏色說明'), items.length > 0 && el('span', {}, mine && s.type === 'pick' ? '加減分' : '出現機率')),
       r?.basis ? el('p', { className: 'basis' }, basisText(r.basis)) : '',
       r?.laneTaken ? el('p', { className: 'basis' }, `${mine ? '我方' : '對面'}看起來已經有人走${LANE[lane]}了`) : '',
@@ -291,7 +292,7 @@
     return el('li', { className: `rec${x.grade === null || x.grade === undefined || s.side !== state.mySide ? '' : ' g' + x.grade}${open ? ' open' : ''}${x.chain ? ' prism' : ''}` },
       x.chain && linkIcon(),
       btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: prep ? '還沒輪到你，先準備' : `填進${label(s)}`, on: () => prep ? toast(`還沒輪到你，下一手先準備${zh(x.hero)}`) : tap(x.hero) },
-        x.chain && el('span', { className: 'chain-t' }, prep ? '下一手先準備' : '連鎖：現在就選', el('b', {}, `跟${zh(x.chain.hero)}一起 ${x.chain.wins} 勝 ${x.chain.games - x.chain.wins} 敗`)),
+        x.chain && el('span', { className: 'chain-t' }, prep ? '下一手先準備' : x.top ? '連鎖：現在就選' : '連鎖：可以接著選', el('b', {}, `跟${zh(x.chain.hero)}一起 ${x.chain.wins} 勝 ${x.chain.games - x.chain.wins} 敗`)),
         face(x.hero),
         el('span', { className: 'rec-mid' },
           el('span', { className: 'rec-name' }, el('b', {}, zh(x.hero)), LANE[x.lane] && el('i', {}, LANE[x.lane]),
@@ -311,13 +312,14 @@
   function summary(r) {
     const team = side => el('div', { className: 'sum ' + side }, el('h3', {}, SIDE[side], side === state.mySide && el('b', {}, '我')),
       el('ul', {}, steps().map((s, i) => [s, state.picks[i]]).filter(([s]) => s.side === side && s.type === 'pick').map(([, id]) =>
-        el('li', {}, id ? face(id) : '', el('b', {}, id ? zh(id) : '沒禁'), id && el('i', {}, LANE[mainLane(HERO.get(id))] || '')))));
+        el('li', {}, id ? face(id) : '', el('b', {}, id ? zh(id) : '沒禁'), id && el('i', {}, LANE[mainLane(HERO.get(id)) || HERO.get(id).routes?.[0]] || '')))));
     const w = r?.win, pc = w && Math.round(w.blue * 100), pair = (p, t) => p && el('li', {}, t, el('b', {}, p.pair.map(zh).join('＋')), ` ${p.wins} 勝 ${p.games - p.wins} 敗`);
-    const say = w && (Math.abs(pc - 50) < 5 ? '兩邊差不多，看操作' : `${SIDE[pc > 50 ? 'blue' : 'red']}${(pc > 50 ? 'blue' : 'red') === state.mySide ? '（我）' : ''}陣容比較好`);
-    const win = w && el('div', { className: 'win' }, el('h3', {}, '預估勝率', el('small', {}, say)),
+    const short = w ? ['blue', 'red'].filter(s => w.missing[s].length) : [];
+    const say = w && (short.length ? '算不準' : Math.abs(pc - 50) < 5 ? '兩邊差不多，看操作' : `${SIDE[pc > 50 ? 'blue' : 'red']}${(pc > 50 ? 'blue' : 'red') === state.mySide ? '（我）' : ''}陣容比較好`);
+    const win = w && short.length ? el('div', { className: 'win' }, el('h3', {}, '預估勝率', el('small', {}, say)), el('p', { className: 'note' }, short.map(s => `${SIDE[s]}分路重疊，可能缺${w.missing[s].map(l => LANE[l]).join('、')}`).join('；') + '。五路排不滿，勝率算不準。')) : w && el('div', { className: 'win' }, el('h3', {}, '預估勝率', el('small', {}, say)),
       el('div', { className: 'win-bar', role: 'img', 'aria-label': `藍方 ${pc}%，紅方 ${100 - pc}%` }, ['blue', 'red'].map(s => { const n = s === 'blue' ? pc : 100 - pc, i = el('span', { className: s }, `${SIDE[s]} ${n}%`); i.style.flexGrow = n; return i; })),
       el('ul', {}, ['blue', 'red'].flatMap(s => [pair(w.sides[s].best, `${SIDE[s]}最搭：`), pair(w.sides[s].worst, `${SIDE[s]}不搭：`)])),
-      el('p', { className: 'note' }, w.few ? '這些角色在世界賽很少一起出場，數字參考就好。' : '看隊友搭不搭來猜，拿沒看過的世界賽試，約 10 場猜對 6 場。'));
+      el('p', { className: 'note' }, w.few ? '有一邊的角色在世界賽很少一起出場，數字參考就好。' : '看隊友搭不搭來猜，拿沒看過的世界賽試，約 10 場猜對 6 場。照推薦選的話，數字會偏高。'));
     return [el('div', { className: 'recs-head' }, el('h2', {}, '雙方陣容')), win || '',
       el('div', { className: 'sums' }, team('blue'), team('red')),
       el('ul', { className: 'sum-notes' }, (r?.summary || []).map(t => el('li', {}, t))),
@@ -331,10 +333,10 @@
   function sections(q) {
     if (q) {
       const found = Voice.search(q, heroes).map(id => HERO.get(id));
-      return [['', lane ? found.filter(h => laneCount(h, lane)) : found]];
+      return [['', lane ? found.filter(h => goes(h, lane)) : found]];
     }
     const sorted = heroes.slice().sort(byUse);
-    if (lane) return [[LANE[lane], sorted.filter(h => mainLane(h) === lane)], ['偶爾也走這路', sorted.filter(h => mainLane(h) !== lane && laneCount(h, lane))]];
+    if (lane) return [[LANE[lane], sorted.filter(h => mainLane(h) === lane)], ['偶爾也走這路', sorted.filter(h => mainLane(h) !== lane && laneCount(h, lane))], ['其他選角（這屆沒走過這路）', sorted.filter(h => !laneCount(h, lane) && goes(h, lane))]];
     return [...LANES.map(([k, t]) => [t, sorted.filter(h => mainLane(h) === k)]), ['這屆沒出場', sorted.filter(h => !mainLane(h))]];
   }
   let shownKey = null, shown = [];
@@ -357,6 +359,8 @@
       t.setAttribute('aria-label', h.zh + (how && '，' + how));
       t.title = s && i < 0 ? `${label(s)} ${h.zh}` : h.zh;
     }
+    /* 整類都在上面推薦過：標題也標記起來，手機上一起藏，不留空標題 */
+    let head = null; for (const n of $('grid').children) { if (n.tagName === 'H3') { head = n; n.classList.add('in-recs'); } else if (head && !n.classList.contains('in-recs')) head.classList.remove('in-recs'); }
   }
   function clearSearch() { if ($('q').value) { $('q').value = ''; renderGrid(); } }
   $('q').addEventListener('input', renderGrid);

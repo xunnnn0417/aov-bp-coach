@@ -66,6 +66,8 @@
       d.seq.forEach(e => { if (!e.hero || seen[e.type + e.hero]) return; seen[e.type + e.hero] = 1; const u = ix.hu[e.hero] || (ix.hu[e.hero] = { pick: 0, ban: 0 }); u[e.type]++; });
     }
     /* 世界賽沒出場的角色，用排位實際走的路補分路 */
+    /* 這屆沒出場的，用分路表補（只用來判斷哪條路被佔走，不會因此被推薦） */
+    for (const x of data.heroes) if (x.routes && !Object.keys(ix.lane[x.id] || {}).length) ix.lane[x.id] = Object.fromEntries(x.routes.map((l, k) => [l, k ? 1 : 3]));
     for (const h in ix.hu) if (!Object.keys(ix.lane[h] || {}).length && data.high.lanes && data.high.lanes[h]) ix.lane[h] = { ...data.high.lanes[h] };
     const ids = data.heroes.map(h => h.id);
     const taken = e => { const t = new Set([...e.own, ...e.opp, ...e.ownBans, ...e.oppBans]); (e.d.locked[e.side] || []).forEach(h => t.add(h)); return t; };
@@ -249,7 +251,7 @@
   function level(c) { if (!c || c.g < 3) return 0; const e = (c.w - c.g / 2) / (c.g + 8), z = Math.abs(e); return Math.sign(e) * (z >= 0.12 ? (c.g < 5 ? 1 : 2) : z >= 0.06 ? 1 : 0); } // 不到 5 場最多算一級
   /* 加分扣分（使用者定的規則；加幾分由 tests/tune_tiers.js 試算 108 種挑的，各色勝率用 tests/engine_tiers.js 驗）：
      對面每一隻：好打或選手說剋 +1／很好打 +2，反過來扣一樣多；每個隊友：搭 +1／很搭 +2，不搭扣一樣多；自己勝率只有 +1／-1
-     1 紅＝6 分以上，好打兩隻以上又搭到隊友；2 橘＝4 分以上；3 黃＝3 分以上（橘黃都要至少兩個優點）；4 綠＝有加到分；0 灰＝沒加到分 */
+     1 紅＝5 分以上，好打兩隻以上又搭到隊友；2 橘＝4 分以上；3 黃＝3 分以上（橘黃都要至少兩個優點；好打一隻又搭一個隊友 2 分就算）；4 綠＝有加到分；0 灰＝沒加到分 */
   function gradeOf(h, st, lane) {
     const ix = X.ix; records(ix);
     const u = ix.use[h], list = []; let up = 0, um = 0;
@@ -266,7 +268,7 @@
     }
     const r = u.games >= 8 ? u.wins / u.games : 0.5; if (r >= 0.52) list.push({ v: 1, text: '勝率高', more: rec({ g: u.games, w: u.wins }) }); else if (r < 0.46) list.push({ v: -1, text: '勝率低', more: rec({ g: u.games, w: u.wins }) });
     const score = list.reduce((x, y) => x + y.v, 0), n = up + um;
-    return { score, points: list.sort((x, y) => y.v - x.v), grade: score >= 6 && up >= 2 && um ? 1 : score >= 4 && n >= 2 ? 2 : score >= 3 && n >= 2 ? 3 : score >= 1 || (score === 0 && n) ? 4 : 0 };
+    return { score, points: list.sort((x, y) => y.v - x.v), grade: score >= 5 && up >= 2 && um ? 1 : score >= 4 && n >= 2 ? 2 : (score >= 3 && n >= 2) || (score >= 2 && up && um) ? 3 : score >= 1 || (score === 0 && n) ? 4 : 0 };
   }
   /* 這隻最值得搭誰：同隊一起上場夠多、勝率又高，而且那隻現在還拿得到、走的是還空著的路 */
   function partner(h, lane, st, when) {
@@ -274,7 +276,7 @@
     records(ix);
     const need = openLanes(ix, [...st.own, h]); let best = null;
     for (const y of Object.keys(ix.lane)) {
-      const c = ix.duo[h + '+' + y]; if (!c || c.g < 5 || c.w / c.g < 0.6 || y === h || st.used.has(y)) continue;
+      const c = ix.duo[h + '+' + y]; if (!c || c.g < 5 || c.w / c.g < 0.6 || level(c) < 1 || y === h || st.used.has(y)) continue;
       const f = fit(ix, y, need); if (f.f < 0.3 || f.lane === lane || st.opp.some(e => known(e, y, null, f.lane).length)) continue;
       const v = (c.w + 5) / (c.g + 10); if (!best || v > best.v) best = { v, hero: y, when, games: c.g, wins: c.w };
     }
@@ -320,6 +322,12 @@
     if (chain && mine && s.type === 'pick') { const k = items.findIndex(x => x.hero === chain.hero); if (k >= 0) { chain = { ...items[k], chain: chain.chain }; items.splice(k, 1); } }
     return { stepIndex: i, side: s.side, type: s.type, basis: basis(st), chain, items, laneTaken: !!st.lane && s.type === 'pick' && own.length > 0 && openLanes(X.ix, own)[LANES.indexOf(st.lane)] < 0.25 };
   }
+  /* 五隻能不能排滿五路：回傳排不滿時缺的路（世界賽走過或分路表有寫的都算能走） */
+  function missing(team) {
+    const can = team.map(h => { const x = X.data.heroes.find(y => y.id === h); return LANES.filter(l => (x.lanes || {})[l] || (x.routes || []).includes(l)); }), at = {};
+    const seat = (i, seen) => can[i].some(l => { if (seen.has(l)) return false; seen.add(l); if (at[l] === undefined || seat(at[l], seen)) { at[l] = i; return true; } return false; });
+    can.forEach((_, i) => seat(i, new Set())); return LANES.filter(l => at[l] === undefined);
+  }
   /* 預估勝率：兩邊隊友搭不搭的差距。試過加角色勝率和對位，沒看過的比賽反而猜得更差（tests/winrate_study.js），所以只用搭配；
      猜對約六成，七成以上不準，封頂在 70% */
   function winRate(format, picks) {
@@ -329,16 +337,16 @@
     const side = s => { const ps = []; t[s].forEach((a, i) => t[s].slice(i + 1).forEach(b => { const c = ix.duo[a + '+' + b]; if (c) ps.push({ pair: [a, b], games: c.g, wins: c.w, v: (c.w - c.g / 2) / (c.g + 8) }); })); ps.sort((a, b) => b.v - a.v);
       return { sum: ps.reduce((x, p) => x + p.v, 0), known: ps.length, best: ps.find(p => p.games >= 3 && p.v >= 0.06) || null, worst: ps.slice().reverse().find(p => p.games >= 3 && p.v <= -0.06) || null }; };
     const b = side('blue'), r = side('red'), p = Math.min(0.7, Math.max(0.3, 1 / (1 + Math.exp(r.sum - b.sum))));
-    return { blue: p, red: 1 - p, few: b.known + r.known < 10, sides: { blue: b, red: r } };
+    return { blue: p, red: 1 - p, few: Math.min(b.known, r.known) < 5, missing: { blue: missing(t.blue), red: missing(t.red) }, sides: { blue: b, red: r } };
   }
   function summary(format, picks) {
     const steps = FORMATS[format].steps, t = { blue: [], red: [] }; steps.forEach((s, k) => { if (s.type === 'pick' && picks[k]) t[s.side].push(picks[k]); });
     const out = [];
     for (const s of ['blue', 'red']) {
-      const need = openLanes(X.ix, t[s]), hard = LANES.filter((_, k) => need[k] > 0.6 && t[s].length === 5), me = s === 'blue' ? '藍方' : '紅方';
+      const hard = t[s].length === 5 ? missing(t[s]) : [], me = s === 'blue' ? '藍方' : '紅方';
       const adv = []; for (const a of t[s]) for (const e of t[other(s)]) if (known(a, e).length) adv.push(`${zh(a)}克制${zh(e)}`);
       if (adv.length) out.push(`${me}優勢：${adv.join('、')}`);
-      if (hard.length) out.push(`${me}可能缺${hard.map(l => LANE_ZH[l]).join('、')}`);
+      if (hard.length) out.push(`${me}分路重疊，排不滿五路，可能缺${hard.map(l => LANE_ZH[l]).join('、')}`);
     }
     if (!out.length) out.push('沒有找到有來源的明顯克制，兩邊看操作。');
     return out;
