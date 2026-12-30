@@ -171,6 +171,9 @@
     const now = target(), step = steps()[now], inBan = step?.type === 'ban';
     const anyPick = steps().some((s, i) => s.type === 'pick' && i < state.picks.length);
     $('board').className = 'board' + (inBan && !anyPick ? ' no-picks' : '') + (inBan || showBans ? '' : ' mini-bans');
+    /* 連選兩隻：兩格一起亮，兩隻都選完才換下一組 */
+    const group = k => { let g = k; while (g > freeN() && steps()[g - 1].type === 'pick' && steps()[g - 1].side === steps()[k].side) g--; return g; };
+    const lit = i => i !== now && step?.type === 'pick' && edit === null && steps()[i].type === 'pick' && group(i) === group(now);
     $('sideBtn').title = `你現在是${SIDE[state.mySide]}，按一下換邊`;
     for (const side of ['blue', 'red']) {
       const slots = { ban: [], pick: [] };
@@ -180,7 +183,7 @@
         const where = isFree ? `${label(s)}角` : `第 ${i + 1 - freeN()} 手 ${label(s)}`;
         const say = where + (id ? ` ${zh(id)}，點一下可以改` : i === now ? ' 現在填這裡' : isFree ? ' 空的' : filled ? ' 跳過，點一下可以改' : ' 還沒到');
         slots[s.type].push(btn({
-          className: `slot ${s.type}${i === now ? ' now' : ''}${id ? ' has' : ''}`, disabled: !filled, 'aria-label': say, title: say, 'data-k': 'slot' + i, on: () => startEdit(i),
+          className: `slot ${s.type}${i === now ? ' now' : lit(i) ? ' now2' : ''}${id ? ' has' : ''}`, disabled: !filled, 'aria-label': say, title: say, 'data-k': 'slot' + i, on: () => startEdit(i),
         }, id ? face(id) : el('span', { className: 'num' }, isFree ? '' : filled ? '跳過' : String(i + 1 - freeN())), s.type === 'pick' && el('span', { className: 'nm' }, id ? zh(id) : '')));
       });
       $(side).replaceChildren(
@@ -237,7 +240,7 @@
     recIds = new Set(items.map(x => x.hero));
     box.className = `recs ${s.side} ${mine ? 'mine' : 'theirs'}`;
     box.replaceChildren(
-      el('div', { className: 'recs-head' }, el('h2', {}, title), items.length > 0 && el('span', {}, '出現機率')),
+      el('div', { className: 'recs-head' }, el('h2', {}, title), LOOK && btn({ className: 'help', on: openSettings }, '圖案說明'), items.length > 0 && el('span', {}, '出現機率')),
       r?.basis ? el('p', { className: 'basis' }, basisText(r.basis)) : '',
       r?.laneTaken ? el('p', { className: 'basis' }, `${mine ? '我方' : '對面'}看起來已經有人走${LANE[lane]}了`) : '',
       items.length ? el('ol', {}, items.map(x => recRow(x, s))) : el('p', { className: 'none' }, lane ? `${LANE[lane]}沒有其他建議，換一路或從全部角色選` : '這一手算不出建議，直接從全部角色選'),
@@ -247,22 +250,41 @@
   const basisText = b => b.text || { exact: `完全一樣的局面 ${b.games} 場`, similar: `類似局面 ${b.games} 場`, general: `整體 ${b.games} 場` }[b.level] || '';
 
   const KIND = { data: '數據', counter: '克制', synergy: '搭配', caster: '賽評', infer: '推測', high: '高端' };
+  /* 新圖案還在試看：網址加 ?look=b 才顯示，定案後拿掉這個開關 */
+  const LOOK = /[?&]look=b\b/.test(location.search);
+  /* 為什麼推薦的小圖案：有對象的把對方頭像放旁邊 */
+  const ICON = {
+    counter: { o: 0, t: '克制', all: '克制對面', d: 'M20 3l-9.500 9.500M20 3h-4.500M20 3v4.500M6.500 11.500l6 6M9 15l-5.500 5.500' },
+    danger: { o: 1, t: '會被剋：', all: '會被對面剋', d: 'M12 3.500L22 20.500H2zM12 10v5M12 17.600v.4' },
+    unlink: { o: 2, t: '不搭', all: '跟隊友不搭', d: 'M15.500 14.500l3-3a4 4 0 0 0-5.700-5.700l-1 1M8.500 9.500l-3 3a4 4 0 0 0 5.700 5.700l1-1M4 4l16 16' },
+    link: { o: 3, t: '搭', all: '搭配隊友', d: 'M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.700 5.700l1-1' },
+    safe: { o: 4, t: '剋星不在了', all: '剋它的都拿不到了', d: 'M12 3l8 3v5.500c0 5-3.500 8-8 9.500-4.500-1.500-8-4.500-8-9.500V6zM8.500 12l2.500 2.500 4.500-5' },
+    win: { o: 5, t: '勝率高', all: '這屆勝率高', d: 'M3 17l6-6 4 4 8-9M15.500 6H21v5.500' },
+  };
+  function badge(k, hero) {
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24'); path.setAttribute('d', ICON[k].d); svg.append(path);
+    const say = ICON[k].t + (hero ? zh(hero) : '');
+    return el('span', { className: `tag t-${k}${hero ? '' : ' solo'}`, title: say, role: 'img', 'aria-label': say }, hero && face(hero), el('span', { className: 'ic' }, svg));
+  }
   function recRow(x, s) {
-    const open = openRec === x.hero, reasons = x.reasons || [], names = (x.highlightTargets || []).map(zh).join('、');
+    const open = openRec === x.hero, reasons = x.reasons || [];
     const few = x.games > 0 && x.games < 5;
     const pct = x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
-    return el('li', { className: `rec ${x.highlight || ''}${open ? ' open' : ''}` },
+    const tags = (x.tags || []).slice().sort((a, b) => ICON[a.k].o - ICON[b.k].o).slice(0, 4);
+    return el('li', { className: `rec${!LOOK ? (x.highlight === 'counter' ? ' counter' : '') : x.grade === null || x.grade === undefined ? '' : ' g' + x.grade}${open ? ' open' : ''}` },
       btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: `填進${label(s)}`, on: () => tap(x.hero) },
         face(x.hero),
         el('span', { className: 'rec-mid' },
           el('span', { className: 'rec-name' }, el('b', {}, zh(x.hero)), LANE[x.lane] && el('i', {}, LANE[x.lane]),
-            x.highlight === 'counter' && el('mark', { className: 'counter' }, `克制 ${names}`),
-            x.highlight === 'synergy' && el('mark', { className: 'synergy' }, `搭 ${names}`)),
+            LOOK ? tags.map(t => badge(t.k, t.hero)) : x.highlight && el('mark', { className: x.highlight }, `${x.highlight === 'counter' ? '克制' : '搭'} ${x.highlightTargets.map(zh).join('、')}`),
+            LOOK && x.grade === 1 && el('mark', {}, '最推薦')),
           reasons[0] && el('span', { className: 'why' }, reasons[0].text),
-          x.safe && el('span', { className: 'safe' }, '剋星不在了'),
-          x.warn && el('span', { className: 'warn' }, x.warn)),
+          !LOOK && x.safe && el('span', { className: 'safe' }, '剋星不在了'),
+          !LOOK && x.warn && el('span', { className: 'warn' }, x.warn)),
         el('span', { className: 'rec-num' }, el('b', {}, pct),
-          el('small', {}, x.games ? `${x.wins} 勝 / ${x.games} 場` : '沒有場數'), few && el('small', { className: 'few' }, '場數少'))),
+          el('small', {}, x.games ? `${x.wins} 勝 / ${x.games} 場` : '沒有場數'), few && el('small', { className: 'few' }, '場數少')),
+        x.combo && el('span', { className: 'combo' }, face(x.combo.hero), el('span', {}, x.combo.when === 'now' ? '這兩手一起拿' : '後面再補', el('b', {}, zh(x.combo.hero)), ` ${x.combo.wins} 勝 ${x.combo.games - x.combo.wins} 敗`))),
       btn({ className: 'rec-more', 'data-k': 'more' + x.hero, 'aria-expanded': String(open), 'aria-label': `${zh(x.hero)}的全部理由`, on: () => { openRec = open ? null : x.hero; render(); } }, open ? '收起' : '理由'),
       open && el('ul', { className: 'reasons' }, reasons.map(q => el('li', {}, el('span', { className: 'kind ' + q.kind }, KIND[q.kind] || '說明'),
         el('span', {}, q.text, /^https?:\/\//.test(q.url || '') && el('a', { href: q.url, target: '_blank', rel: 'noopener noreferrer' }, q.source ? `來源：${q.source}` : '看來源'), !q.url && q.source && el('small', {}, `來源：${q.source}`))))));
@@ -412,11 +434,14 @@
   $('sideBtn').addEventListener('click', () => setSide(other(state.mySide)));
   $('resetBtn').addEventListener('click', () => reset());
   $('toast').lastElementChild.addEventListener('click', undo);
-  $('setBtn').addEventListener('click', () => {
+  for (const n of all('.look')) n.hidden = !LOOK;
+  $('legend').replaceChildren(...Object.keys(ICON).map(k => el('li', {}, badge(k), ICON[k].all)));
+  function openSettings() {
     $('formats').replaceChildren(...Object.entries(FORMATS).map(([k, f]) => el('label', {}, el('input', { type: 'radio', name: 'format', value: k, checked: k === state.format }), el('span', {}, f.label))));
     $('meta').textContent = [meta.event, meta.games ? `${meta.games} 場` : '', meta.updated && `更新：${meta.updated}`, meta.note].filter(Boolean).join('　') || '沒有資料說明';
     $('settings').showModal();
-  });
+  }
+  $('setBtn').addEventListener('click', openSettings);
   $('formats').addEventListener('change', e => setFormat(e.target.value));
   $('setClose').addEventListener('click', () => $('settings').close());
   $('settings').addEventListener('click', e => { if (e.target === $('settings')) $('settings').close(); });

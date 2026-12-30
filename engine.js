@@ -165,29 +165,32 @@
   function pairs(a, c) { return (X.data.matchups || []).filter(m => m.type === 'synergy' && m.confidence !== '低' && ((m.good === a && m.with === c) || (m.good === c && m.with === a))); }
 
   function explain(o, st) {
-    const ix = X.ix, h = o.hero, rs = [], targets = []; let hl = null, warn = null, safe = false;
+    const ix = X.ix, h = o.hero, rs = [], targets = [], tags = [];
+    const tag = (k, hero) => { if (!tags.some(t => t.k === k && t.hero === hero)) tags.push({ k, hero }); }; let hl = null, warn = null, safe = false;
     if (st.type === 'pick') {
       for (const e of st.opp) {
-        for (const m of known(h, e, o.lane)) { rs.push({ kind: 'counter', w: 9, text: `克制${zh(e)}：${m.why_zh}`, url: m.source_url, source: `${m.source_type}・${m.date}` }); hl = 'counter'; targets.push(e); }
+        for (const m of known(h, e, o.lane)) { rs.push({ kind: 'counter', w: 9, text: `克制${zh(e)}：${m.why_zh}`, url: m.source_url, source: `${m.source_type}・${m.date}` }); hl = 'counter'; targets.push(e); tag('counter', e); }
         const c = ix.resp[e + '>' + h];
         if (c && c.games >= 3 && c.hit / Math.max(c.exp, 0.01) >= 1.6) rs.push({ kind: 'data', w: 6 + c.games / 10, text: `職業隊看到${zh(e)}後接這隻 ${c.games} 次，比平常多（${c.wins} 勝）` });
         const bad = known(e, h, null, o.lane);
-        if (bad.length) { warn = `會被${zh(e)}克制`; rs.push({ kind: 'counter', w: 8, text: `小心${zh(e)}：${bad[0].why_zh}`, url: bad[0].source_url, source: `${bad[0].source_type}・${bad[0].date}` }); }
+        if (bad.length) { tag('danger', e); warn = `會被${zh(e)}克制`; rs.push({ kind: 'counter', w: 8, text: `小心${zh(e)}：${bad[0].why_zh}`, url: bad[0].source_url, source: `${bad[0].source_type}・${bad[0].date}` }); }
         const v = ix.vs[h + '>' + e];
         if (v && v.g >= 5) rs.push({ kind: 'data', w: 2, text: `對上${zh(e)}：${v.w} 勝 ${v.g - v.w} 敗` });
       }
       const th = threats(ix, h, st, o.lane);
       if (th.gone.length && !warn) {
-        safe = !th.left.length;
+        safe = !th.left.length; if (safe) tag('safe');
         rs.push({ kind: 'counter', w: safe ? 7.5 : 3, text: safe ? `剋它的${th.gone.map(zh).join('、')}${th.gone.length > 1 ? '都' : ''}拿不到了，選它比較安全` : `剋它的${th.gone.map(zh).join('、')}拿不到了，還剩${th.left.map(zh).join('、')}要小心` });
       }
       for (const a of st.own) {
-        for (const m of pairs(h, a)) { rs.push({ kind: 'synergy', w: 7, text: `搭${zh(a)}：${m.why_zh}`, url: m.source_url, source: `${m.source_type}・${m.date}` }); if (!hl) { hl = 'synergy'; targets.push(a); } }
+        for (const m of pairs(h, a)) { rs.push({ kind: 'synergy', w: 7, text: `搭${zh(a)}：${m.why_zh}`, url: m.source_url, source: `${m.source_type}・${m.date}` }); tag('link', a); if (!hl) { hl = 'synergy'; targets.push(a); } }
         const c = ix.syn[a + '>' + h];
-        if (c && c.games >= 3 && c.hit / Math.max(c.exp, 0.01) >= 1.6) { rs.push({ kind: 'data', w: 5 + c.games / 10, text: `職業隊有${zh(a)}時常搭這隻：${c.games} 次（${c.wins} 勝）` }); if (!hl) { hl = 'synergy'; targets.push(a); } }
+        if (c && c.games >= 3 && c.hit / Math.max(c.exp, 0.01) >= 1.6) { rs.push({ kind: 'data', w: 5 + c.games / 10, text: `職業隊有${zh(a)}時常搭這隻：${c.games} 次（${c.wins} 勝）` }); tag('link', a); if (!hl) { hl = 'synergy'; targets.push(a); } }
+        /* 照平常該一起出現好幾次，職業隊卻幾乎不這樣搭 */
+        if (c && c.exp >= 5 && c.hit <= c.exp * 0.3 && !pairs(h, a).length) { tag('unlink', a); rs.push({ kind: 'data', w: 6.5, text: `跟${zh(a)}不太搭：照平常會一起選 ${Math.round(c.exp)} 次，職業隊只選過 ${c.games} 次` }); }
       }
     } else {
-      for (const a of st.own) for (const m of known(h, a)) { rs.push({ kind: 'counter', w: 9, text: `它克制我們的${zh(a)}：${m.why_zh}`, url: m.source_url, source: `${m.source_type}・${m.date}` }); hl = 'counter'; targets.push(a); }
+      for (const a of st.own) for (const m of known(h, a)) { rs.push({ kind: 'counter', w: 9, text: `它克制我們的${zh(a)}：${m.why_zh}`, url: m.source_url, source: `${m.source_type}・${m.date}` }); hl = 'counter'; targets.push(a); tag('counter', a); }
       for (const [tab, seen, who] of [[ix.banOwn, st.own, '自己有'], [ix.banOpp, st.opp, '對面有']]) for (const a of seen) {
         const c = tab[a + '>' + h]; if (c && c.games >= 3 && c.hit / Math.max(c.exp, 0.01) >= 1.6) rs.push({ kind: 'data', w: 6, text: `${who}${zh(a)}時，職業隊常禁這隻：${c.games} 次` });
       }
@@ -201,12 +204,15 @@
     const u = ix.use[h], N = ix.drafts.length;
     if (st.type === 'ban') rs.push({ kind: 'data', w: 3, text: `${N} 場裡被禁 ${u.bans} 場、上場 ${u.games} 次` });
     else {
-      if (u.games >= 10 && u.wins / u.games >= 0.58) rs.push({ kind: 'data', w: 4, text: `這屆勝率高：${u.wins} 勝 ${u.games - u.wins} 敗` });
+      if (u.games >= 10 && u.wins / u.games >= 0.58 && tag('win') === undefined) rs.push({ kind: 'data', w: 4, text: `這屆勝率高：${u.wins} 勝 ${u.games - u.wins} 敗` });
       rs.push({ kind: 'data', w: 1, text: `這屆上場 ${u.games} 次、${u.wins} 勝，被禁 ${u.bans} 場` });
     }
     (X.data.matchups || []).filter(m => m.type === 'draft_tip' && m.good === h && m.confidence !== '低').slice(0, 2).forEach(m => rs.push({ kind: 'caster', w: 3.5, text: m.why_zh, url: m.source_url, source: `${m.source_type}・${m.date}` }));
     rs.sort((x, y) => y.w - x.w);
-    return { highlight: hl, highlightTargets: [...new Set(targets)], warn, safe, reasons: rs.map(({ w, ...k }) => k) };
+    /* 外框等級：1 紅、2 橘、3 黃、4 綠、0 有問題；禁角只標克制 */
+    const has = k => tags.some(t => t.k === k), trouble = has('danger') || has('unlink');
+    const grade = st.type === 'ban' ? (has('counter') ? 2 : null) : trouble ? (has('counter') ? 3 : 0) : has('counter') ? (has('link') || safe || has('win') ? 1 : 2) : has('link') || safe ? 3 : 4;
+    return { highlight: hl, highlightTargets: [...new Set(targets)], warn, safe, tags, grade, reasons: rs.map(({ w, ...k }) => k) };
   }
 
   function basis(st) { const o = basis0(st); if (X.on) o.text += `，加上高端玩家排位 ${X.ix.high.length} 場`; return o; }
@@ -230,6 +236,21 @@
     let last = -1; picks.forEach((p, k) => { if (p !== undefined) last = k; }); i = Math.max(i, last + 1);
     return i;
   }
+  /* 這隻最值得搭誰：同隊一起上場夠多、勝率又高，而且那隻現在還拿得到、走的是還空著的路 */
+  function partner(h, lane, st, when) {
+    const ix = X.ix;
+    if (!ix.duo) {
+      ix.duo = {};
+      for (const d of ix.drafts) for (const s of ['blue', 'red']) { const t = LANES.map(l => d.lanes[s][l]).filter(Boolean); for (const x of t) for (const y of t) if (x !== y) { const c = ix.duo[x + '+' + y] || (ix.duo[x + '+' + y] = { g: 0, w: 0 }); c.g++; if (d.winner === s) c.w++; } }
+    }
+    const need = openLanes(ix, [...st.own, h]); let best = null;
+    for (const y of Object.keys(ix.lane)) {
+      const c = ix.duo[h + '+' + y]; if (!c || c.g < 5 || c.w / c.g < 0.6 || y === h || st.used.has(y)) continue;
+      const f = fit(ix, y, need); if (f.f < 0.3 || f.lane === lane || st.opp.some(e => known(e, y, null, f.lane).length)) continue;
+      const v = (c.w + 5) / (c.g + 10); if (!best || v > best.v) best = { v, hero: y, when, games: c.g, wins: c.w };
+    }
+    return best && { hero: best.hero, when: best.when, games: best.games, wins: best.wins };
+  }
   function recommend({ format, picks, stepIndex, lane }) {
     format = FORMATS[format] ? format : 'ranked'; const steps = FORMATS[format].steps, i = stepIndex === undefined ? stateAt(format, picks) : stepIndex;
     if (i >= steps.length) return { done: true, summary: summary(format, picks) };
@@ -246,6 +267,10 @@
       if (extra && !top.some(o => opp.some(e => known(o.hero, e, o.lane).length))) top = [...top.slice(0, 5), extra];
     }
     const items = top.map(o => { const u = X.ix.use[o.hero]; return { hero: o.hero, prob: o.p, games: u.games, wins: u.wins, lane: o.lane, ...explain(o, st) }; });
+    if (s.type === 'pick') {
+      const nxt = steps[i + 1], now = nxt && nxt.type === 'pick' && nxt.side === s.side && !picks[i + 1], later = steps.some((t, k) => k > i && t.type === 'pick' && t.side === s.side && !picks[k]);
+      if (later) items.forEach(x => { if (x.grade !== 0) x.combo = partner(x.hero, x.lane, st, now ? 'now' : 'later'); });
+    }
     return { stepIndex: i, side: s.side, type: s.type, basis: basis(st), items, laneTaken: !!st.lane && s.type === 'pick' && own.length > 0 && openLanes(X.ix, own)[LANES.indexOf(st.lane)] < 0.25 };
   }
   function summary(format, picks) {
@@ -263,6 +288,6 @@
   function init(data) { X = { data, name: Object.fromEntries(data.heroes.map(h => [h.id, h.zh])) }; X.pro = X.ix = build(data); }
   /* 要不要把高端玩家的排位算進來；算過一次就留著，切換不用重算 */
   function useHigh(on) { on = !!on && !!(X.data.high && X.data.high.drafts.length); if (on && !X.mix) X.mix = build(X.data, { high: true }); X.ix = on ? X.mix : X.pro; X.on = on; return on; }
-  root.Engine = { FORMATS, LANES, LANE_ZH, recommend, init, useHigh, _build: build, _score: score, _events: events, _P: P };
+  root.Engine = { FORMATS, LANES, LANE_ZH, recommend, init, useHigh, _build: build, _score: score,  _events: events, _P: P };
   if (root.DATA) init(root.DATA);
 })(typeof window !== 'undefined' ? window : globalThis);
