@@ -227,7 +227,7 @@
 
   const recIndex = () => target();
   function recommend(i) {
-    try { return Engine.recommend({ format: state.format, picks: state.picks.slice(), mySide: state.mySide, stepIndex: i, lane }); }
+    try { return Engine.recommend({ format: state.format, picks: state.picks.slice(), mySide: state.mySide, stepIndex: i, lane, mine: steps()[i].side === state.mySide }); }
     catch (e) { console.error(e); return null; }
   }
 
@@ -238,13 +238,11 @@
     if (!s) { box.className = 'recs'; return box.replaceChildren(...summary(r)); }
     const mine = s.side === state.mySide;
     const title = mine ? (s.type === 'ban' ? '建議你禁' : '建議你選') : (s.type === 'ban' ? (banning() ? '對面禁了誰？' : '對面可能會禁') : '對面可能會選');
-    const even = x => (x.wins + 5) / (x.games + 10);
     const items = (r?.items || []).filter(x => HERO.has(x.hero) && !state.picks.includes(x.hero));
-    if (mine && s.type === 'pick') items.sort((a, b) => (a.grade || 9) - (b.grade || 9) || even(b) - even(a)); // 我方：紅的排最前面，同色照勝率（場數少的往五成拉）
     recIds = new Set(items.map(x => x.hero));
     box.className = `recs ${s.side} ${mine ? 'mine' : 'theirs'}`;
     box.replaceChildren(
-      el('div', { className: 'recs-head' }, el('h2', {}, title), btn({ className: 'help', on: openSettings }, '顏色說明'), items.length > 0 && el('span', {}, mine && s.type === 'pick' ? '勝率' : '出現機率')),
+      el('div', { className: 'recs-head' }, el('h2', {}, title), btn({ className: 'help', on: openSettings }, '顏色說明'), items.length > 0 && el('span', {}, mine && s.type === 'pick' ? '加減分' : '出現機率')),
       r?.basis ? el('p', { className: 'basis' }, basisText(r.basis)) : '',
       r?.laneTaken ? el('p', { className: 'basis' }, `${mine ? '我方' : '對面'}看起來已經有人走${LANE[lane]}了`) : '',
       items.length ? el('ol', {}, items.map(x => recRow(x, s))) : el('p', { className: 'none' }, lane ? `${LANE[lane]}沒有其他建議，換一路或從全部角色選` : '這一手算不出建議，直接從全部角色選'),
@@ -274,8 +272,8 @@
   function recRow(x, s) {
     const open = openRec === x.hero, reasons = x.reasons || [];
     const few = x.games > 0 && x.games < 5;
-    const rate = s.side === state.mySide && s.type === 'pick'; // 我方選角看勝率，其他看出現機率
-    const pct = rate ? (x.games ? Math.round(x.wins / x.games * 100) + '%' : '—') : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
+    const pts = x.points || [], sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
+    const pct = s.side === state.mySide && s.type === 'pick' ? sign(x.score) : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
     const tags = (x.tags || []).slice().sort((a, b) => ICON[a.k].o - ICON[b.k].o).slice(0, 4);
     return el('li', { className: `rec${x.grade === null || x.grade === undefined ? '' : ' g' + x.grade}${open ? ' open' : ''}` },
       btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: `填進${label(s)}`, on: () => tap(x.hero) },
@@ -284,14 +282,14 @@
           el('span', { className: 'rec-name' }, el('b', {}, zh(x.hero)), LANE[x.lane] && el('i', {}, LANE[x.lane]),
             LOOK ? tags.map(t => badge(t.k, t.hero)) : x.highlight && el('mark', { className: x.highlight }, `${x.highlight === 'counter' ? '克制' : '搭'} ${x.highlightTargets.map(zh).join('、')}`),
             x.grade === 1 && el('mark', {}, '最推薦')),
-          reasons[0] && el('span', { className: 'why' }, reasons[0].text),
+          pts.length ? el('span', { className: 'why pts' }, pts.map(q => el('span', { className: q.v > 0 ? 'up' : 'down' }, el('b', {}, sign(q.v)), q.text))) : reasons[0] && el('span', { className: 'why' }, reasons[0].text),
           !LOOK && x.safe && el('span', { className: 'safe' }, '剋星不在了'),
           !LOOK && x.warn && el('span', { className: 'warn' }, x.warn)),
         el('span', { className: 'rec-num' }, el('b', {}, pct),
           el('small', {}, x.games ? `${x.wins} 勝 / ${x.games} 場` : '沒有場數'), few && el('small', { className: 'few' }, '場數少')),
         x.combo && el('span', { className: 'combo' }, face(x.combo.hero), el('span', {}, x.combo.when === 'now' ? '這兩手一起拿' : '後面再補', el('b', {}, zh(x.combo.hero)), ` ${x.combo.wins} 勝 ${x.combo.games - x.combo.wins} 敗`))),
       btn({ className: 'rec-more', 'data-k': 'more' + x.hero, 'aria-expanded': String(open), 'aria-label': `${zh(x.hero)}的全部理由`, on: () => { openRec = open ? null : x.hero; render(); } }, open ? '收起' : '理由'),
-      open && el('ul', { className: 'reasons' }, reasons.map(q => el('li', {}, el('span', { className: 'kind ' + q.kind }, KIND[q.kind] || '說明'),
+      open && el('ul', { className: 'reasons' }, pts.map(q => el('li', {}, el('span', { className: 'kind ' + (q.v > 0 ? 'up' : 'down') }, `${sign(q.v)} 分`), el('span', {}, q.text + q.more))), reasons.map(q => el('li', {}, el('span', { className: 'kind ' + q.kind }, KIND[q.kind] || '說明'),
         el('span', {}, q.text, /^https?:\/\//.test(q.url || '') && el('a', { href: q.url, target: '_blank', rel: 'noopener noreferrer' }, q.source ? `來源：${q.source}` : '看來源'), !q.url && q.source && el('small', {}, `來源：${q.source}`))))));
   }
 
