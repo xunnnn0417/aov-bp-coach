@@ -226,6 +226,7 @@
     catch (e) { console.error(e); return null; }
   }
 
+  let recIds = new Set();
   function renderRecs() {
     const box = $('recs'), i = recIndex(), s = steps()[i], r = recommend(i);
     $('app').classList.toggle('is-done', !s);
@@ -233,6 +234,7 @@
     const mine = s.side === state.mySide;
     const title = mine ? (s.type === 'ban' ? '建議你禁' : '建議你選') : (s.type === 'ban' ? (banning() ? '對面禁了誰？' : '對面可能會禁') : '對面可能會選');
     const items = (r?.items || []).filter(x => HERO.has(x.hero) && !state.picks.includes(x.hero));
+    recIds = new Set(items.map(x => x.hero));
     box.className = `recs ${s.side} ${mine ? 'mine' : 'theirs'}`;
     box.replaceChildren(
       el('div', { className: 'recs-head' }, el('h2', {}, title), items.length > 0 && el('span', {}, '出現機率')),
@@ -292,6 +294,7 @@
   let shownKey = null, shown = [];
   function renderGrid() {
     const q = $('q').value.trim(), s = steps()[target()], key = lane + '|' + q;
+    $('grid').classList.toggle('searching', !!q);
     for (const b of $('lanes').children) b.setAttribute('aria-pressed', String(b.dataset.lane === lane));
     if (key !== shownKey) {
       const parts = sections(q).filter(x => x[1].length);
@@ -303,6 +306,7 @@
       const i = state.picks.indexOf(h.id), t = tiles.get(h.id), how = i < 0 ? '' : steps()[i].type === 'ban' ? '已禁' : '已選';
       t.disabled = i >= 0 || !s;
       t.classList.toggle('used', i >= 0);
+      t.classList.toggle('in-recs', recIds.has(h.id)); // 手機上推薦過的不在下面重複
       t.dataset.used = how;
       t.setAttribute('aria-label', h.zh + (how && '，' + how));
       t.title = s && i < 0 ? `${label(s)} ${h.zh}` : h.zh;
