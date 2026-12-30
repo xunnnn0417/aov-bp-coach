@@ -247,18 +247,18 @@
   }
   /* 一起上場的戰績好不好：至少 3 場，場數少的往五成拉。2 很好、1 不錯、0 普通、負的就是反過來 */
   function level(c) { if (!c || c.g < 3) return 0; const e = (c.w - c.g / 2) / (c.g + 8), z = Math.abs(e); return Math.sign(e) * (z >= 0.12 ? (c.g < 5 ? 1 : 2) : z >= 0.06 ? 1 : 0); } // 不到 5 場最多算一級
-  /* 加分扣分（使用者定的規則，tests/points_check.js 用沒看過的比賽驗證過一級比一級高、綠色以上都過五成）：
-     對面每一隻：好打 +2／很好打或選手說剋 +3，反過來扣一樣多；每個隊友：搭 +1／很搭 +2，不搭扣一樣多；自己勝率只有 +1／-1
-     1 紅＝7 分以上，好打兩隻以上又搭到隊友；2 橘＝6 分以上；3 黃＝4 分以上（橘黃都要至少兩個優點）；4 綠＝有加到分；0 灰＝沒加到分 */
+  /* 加分扣分（使用者定的規則；加幾分由 tests/tune_tiers.js 試算 108 種挑的，各色勝率用 tests/engine_tiers.js 驗）：
+     對面每一隻：好打或選手說剋 +1／很好打 +2，反過來扣一樣多；每個隊友：搭 +1／很搭 +2，不搭扣一樣多；自己勝率只有 +1／-1
+     1 紅＝6 分以上，好打兩隻以上又搭到隊友；2 橘＝4 分以上；3 黃＝3 分以上（橘黃都要至少兩個優點）；4 綠＝有加到分；0 灰＝沒加到分 */
   function gradeOf(h, st, lane) {
     const ix = X.ix; records(ix);
     const u = ix.use[h], list = []; let up = 0, um = 0;
     const rec = c => c && c.g ? `（${c.w} 勝 ${c.g - c.w} 敗）` : '';
     for (const e of st.opp) {
-      const c = ix.foe[h + '+' + e]; let q = level(c), told = ''; q = q && Math.sign(q) * (Math.abs(q) + 1);
-      if (known(h, e, lane).length) { if (q <= 0) { q = 3; told = '（選手說的）'; } }
-      if (known(e, h, null, lane).length) { if (q >= 0) { q = -3; told = '（選手說的）'; } }
-      if (q) list.push({ v: q, text: `${q > 0 ? (q > 2 ? '很好打' : '好打') : (q < -2 ? '很難打' : '難打')}${zh(e)}`, hero: e, more: told || rec(c) }); if (q > 0) up++;
+      const c = ix.foe[h + '+' + e]; let q = level(c), told = '';
+      if (known(h, e, lane).length) { if (q <= 0) { q = 1; told = '（選手說的）'; } }
+      if (known(e, h, null, lane).length) { if (q >= 0) { q = -1; told = '（選手說的）'; } }
+      if (q) list.push({ v: q, text: `${q > 0 ? (q > 1 ? '很好打' : '好打') : (q < -1 ? '很難打' : '難打')}${zh(e)}`, hero: e, more: told || rec(c) }); if (q > 0) up++;
     }
     for (const a of st.own) {
       const c = ix.duo[h + '+' + a], q = level(c);
@@ -266,7 +266,7 @@
     }
     const r = u.games >= 8 ? u.wins / u.games : 0.5; if (r >= 0.52) list.push({ v: 1, text: '勝率高', more: rec({ g: u.games, w: u.wins }) }); else if (r < 0.46) list.push({ v: -1, text: '勝率低', more: rec({ g: u.games, w: u.wins }) });
     const score = list.reduce((x, y) => x + y.v, 0), n = up + um;
-    return { score, points: list.sort((x, y) => y.v - x.v), grade: score >= 7 && up >= 2 && um ? 1 : score >= 6 && n >= 2 ? 2 : score >= 4 && n >= 2 ? 3 : score >= 1 || (score === 0 && n) ? 4 : 0 };
+    return { score, points: list.sort((x, y) => y.v - x.v), grade: score >= 6 && up >= 2 && um ? 1 : score >= 4 && n >= 2 ? 2 : score >= 3 && n >= 2 ? 3 : score >= 1 || (score === 0 && n) ? 4 : 0 };
   }
   /* 這隻最值得搭誰：同隊一起上場夠多、勝率又高，而且那隻現在還拿得到、走的是還空著的路 */
   function partner(h, lane, st, when) {
@@ -294,7 +294,7 @@
   }
   function recommend({ format, picks, stepIndex, lane, mine, mySide }) {
     format = FORMATS[format] ? format : 'ranked'; const steps = FORMATS[format].steps, i = stepIndex === undefined ? stateAt(format, picks) : stepIndex;
-    if (i >= steps.length) return { done: true, summary: summary(format, picks) };
+    if (i >= steps.length) return { done: true, summary: summary(format, picks), win: winRate(format, picks) };
     const s = steps[i], own = [], opp = [], used = new Set(picks.filter((h, k) => h && k !== i)); let n = 0;
     let g = i; while (g > 0 && steps[g - 1].side === s.side && steps[g - 1].type === s.type) g--;
     steps.forEach((t, k) => { if (k === i) return; if (k < i && t.type === s.type) n++; if (t.type === 'pick' && picks[k]) (t.side === s.side ? own : opp).push(picks[k]); });
@@ -319,6 +319,17 @@
     if (left) { const of = w => steps.map((t, k) => k !== i && t.type === 'pick' && t.side === w ? picks[k] : null).filter(Boolean); chain = chainOf(of(mySide), of(other(mySide)), used, mine && s.type === 'pick' ? st.lane : ''); }
     if (chain && mine && s.type === 'pick') { const k = items.findIndex(x => x.hero === chain.hero); if (k >= 0) { chain = { ...items[k], chain: chain.chain }; items.splice(k, 1); } }
     return { stepIndex: i, side: s.side, type: s.type, basis: basis(st), chain, items, laneTaken: !!st.lane && s.type === 'pick' && own.length > 0 && openLanes(X.ix, own)[LANES.indexOf(st.lane)] < 0.25 };
+  }
+  /* 預估勝率：兩邊隊友搭不搭的差距。試過加角色勝率和對位，沒看過的比賽反而猜得更差（tests/winrate_study.js），所以只用搭配；
+     猜對約六成，七成以上不準，封頂在 70% */
+  function winRate(format, picks) {
+    const ix = X.pro, t = { blue: [], red: [] }; records(ix);
+    FORMATS[format].steps.forEach((s, k) => { if (s.type === 'pick' && picks[k]) t[s.side].push(picks[k]); });
+    if (t.blue.length !== 5 || t.red.length !== 5) return null;
+    const side = s => { const ps = []; t[s].forEach((a, i) => t[s].slice(i + 1).forEach(b => { const c = ix.duo[a + '+' + b]; if (c) ps.push({ pair: [a, b], games: c.g, wins: c.w, v: (c.w - c.g / 2) / (c.g + 8) }); })); ps.sort((a, b) => b.v - a.v);
+      return { sum: ps.reduce((x, p) => x + p.v, 0), known: ps.length, best: ps.find(p => p.games >= 3 && p.v >= 0.06) || null, worst: ps.slice().reverse().find(p => p.games >= 3 && p.v <= -0.06) || null }; };
+    const b = side('blue'), r = side('red'), p = Math.min(0.7, Math.max(0.3, 1 / (1 + Math.exp(r.sum - b.sum))));
+    return { blue: p, red: 1 - p, few: b.known + r.known < 10, sides: { blue: b, red: r } };
   }
   function summary(format, picks) {
     const steps = FORMATS[format].steps, t = { blue: [], red: [] }; steps.forEach((s, k) => { if (s.type === 'pick' && picks[k]) t[s.side].push(picks[k]); });

@@ -312,7 +312,13 @@
     const team = side => el('div', { className: 'sum ' + side }, el('h3', {}, SIDE[side], side === state.mySide && el('b', {}, '我')),
       el('ul', {}, steps().map((s, i) => [s, state.picks[i]]).filter(([s]) => s.side === side && s.type === 'pick').map(([, id]) =>
         el('li', {}, id ? face(id) : '', el('b', {}, id ? zh(id) : '沒禁'), id && el('i', {}, LANE[mainLane(HERO.get(id))] || '')))));
-    return [el('div', { className: 'recs-head' }, el('h2', {}, '雙方陣容')),
+    const w = r?.win, pc = w && Math.round(w.blue * 100), pair = (p, t) => p && el('li', {}, t, el('b', {}, p.pair.map(zh).join('＋')), ` ${p.wins} 勝 ${p.games - p.wins} 敗`);
+    const say = w && (Math.abs(pc - 50) < 5 ? '兩邊差不多，看操作' : `${SIDE[pc > 50 ? 'blue' : 'red']}${(pc > 50 ? 'blue' : 'red') === state.mySide ? '（我）' : ''}陣容比較好`);
+    const win = w && el('div', { className: 'win' }, el('h3', {}, '預估勝率', el('small', {}, say)),
+      el('div', { className: 'win-bar', role: 'img', 'aria-label': `藍方 ${pc}%，紅方 ${100 - pc}%` }, ['blue', 'red'].map(s => { const n = s === 'blue' ? pc : 100 - pc, i = el('span', { className: s }, `${SIDE[s]} ${n}%`); i.style.flexGrow = n; return i; })),
+      el('ul', {}, ['blue', 'red'].flatMap(s => [pair(w.sides[s].best, `${SIDE[s]}最搭：`), pair(w.sides[s].worst, `${SIDE[s]}不搭：`)])),
+      el('p', { className: 'note' }, w.few ? '這些角色在世界賽很少一起出場，數字參考就好。' : '看隊友搭不搭來猜，拿沒看過的世界賽試，約 10 場猜對 6 場。'));
+    return [el('div', { className: 'recs-head' }, el('h2', {}, '雙方陣容')), win || '',
       el('div', { className: 'sums' }, team('blue'), team('red')),
       el('ul', { className: 'sum-notes' }, (r?.summary || []).map(t => el('li', {}, t))),
       el('div', { className: 'recs-end' }, btn({ className: 'primary', on: () => reset() }, '再來一場'))];
