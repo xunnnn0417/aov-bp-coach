@@ -20,7 +20,7 @@
     banfirst: { label: '先禁完再選', steps: [S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), ...pickSteps(0, 7)] }
   };
   const other = s => (s === 'blue' ? 'red' : 'blue');
-  const P = { m0: 12, mPair: 5, lamResp: 0.9, lamSyn: 0.7, lamBan: 0.6, phaseMix: 0.55, open: 1.35 };
+  const P = { m0: 12, mPair: 5, lamResp: 0.9, lamSyn: 0.7, lamBan: 0.6, open: 1.35, cGood: 1.3, cBad: 0.6 };
   let X = null;
 
   /* 把一場的順序攤成一筆一筆的「事件」。同一手連選兩隻時，兩隻都只看得到這手之前的東西。 */
@@ -125,7 +125,10 @@
         for (const e of opp) v += P.lamBan * Math.log(ix.lift(ix.banOpp, e, h));
         for (const a of own) v += P.lamBan * Math.log(ix.lift(ix.banOwn, a, h));
       }
-      const f = fit(ix, h, need); v += (type === 'pick' ? 1 : 0.6) * Math.log(f.f);
+      const f = fit(ix, h, need);
+      /* 有可信來源的克制：對面已選的它剋得到就加分、會被剋就扣分 */
+      if (type === 'pick' && X) for (const e of opp) { if (known(h, e, f.lane).length) v += Math.log(P.cGood); if (known(e, h, null, f.lane).length) v += Math.log(P.cBad); }
+      v += (type === 'pick' ? 1 : 0.6) * Math.log(f.f);
       const p = Math.exp(v); z += p; out.push({ hero: h, p, lane: f.lane });
     }
     out.forEach(o => { o.p /= z || 1; }); return out.sort((x, y) => y.p - x.p);
@@ -145,7 +148,7 @@
         const c = ix.resp[e + '>' + h];
         if (c && c.hit >= 3 && c.hit / Math.max(c.exp, 0.01) >= 1.6) rs.push({ kind: 'data', w: 6 + c.hit / 10, text: `職業隊看到${zh(e)}後接這隻 ${c.hit} 次，比平常多（${c.wins} 勝）` });
         const bad = known(e, h, null, o.lane);
-        if (bad.length) { warn = `會被${zh(e)}克制`; rs.push({ kind: 'counter', w: 8, text: `小心：${zh(e)}打它有利。${bad[0].why_zh}`, url: bad[0].source_url, source: `${bad[0].source_type}・${bad[0].date}` }); }
+        if (bad.length) { warn = `會被${zh(e)}克制`; rs.push({ kind: 'counter', w: 8, text: `小心${zh(e)}：${bad[0].why_zh}`, url: bad[0].source_url, source: `${bad[0].source_type}・${bad[0].date}` }); }
         const v = ix.vs[h + '>' + e];
         if (v && v.g >= 5) rs.push({ kind: 'data', w: 2, text: `對上${zh(e)}：${v.w} 勝 ${v.g - v.w} 敗` });
       }
