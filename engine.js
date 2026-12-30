@@ -71,31 +71,36 @@
     for (const h in ix.hu) if (!Object.keys(ix.lane[h] || {}).length && data.high.lanes && data.high.lanes[h]) ix.lane[h] = { ...data.high.lanes[h] };
     const ids = data.heroes.map(h => h.id);
     const taken = e => { const t = new Set([...e.own, ...e.opp, ...e.ownBans, ...e.oppBans]); (e.d.locked[e.side] || []).forEach(h => t.add(h)); return t; };
+    const tot = {}, at = Object.fromEntries(ids.map((h, k) => [h, k])); // 先當每隻每手都能選，再扣掉已經拿不到的，比逐隻加快很多
     for (const e of ix.ev) {
       e.phase = phaseOf(e.type, e.n); e.w = e.d.high ? P.high : e.d.game === 1 || e.d.game === 7 ? P.open : 1;
       const t = e.type === 'pick' ? taken(e) : (() => { const q = new Set([...e.own, ...e.opp, ...e.ownBans, ...e.oppBans]); (e.d.locked[other(e.side)] || []).forEach(h => q.add(h)); return q; })();
       e.t = t;
-      for (const h of ids) if (!t.has(h)) { inc(ix.rate, e.phase + '|' + h, 'opp', e.w); inc(ix.all, e.type + '|' + h, 'opp', e.w); }
+      const T = tot[e.phase] || (tot[e.phase] = { type: e.type, w: 0, off: new Float64Array(ids.length) }); T.w += e.w; for (const h of t) if (at[h] !== undefined) T.off[at[h]] += e.w;
       inc(ix.rate, e.phase + '|' + e.hero, 'hit', e.w); inc(ix.all, e.type + '|' + e.hero, 'hit', e.w);
     }
+    for (const ph in tot) ids.forEach((h, k) => { const T = tot[ph], v = T.w - T.off[k]; if (v > 1e-9) { inc(ix.rate, ph + '|' + h, 'opp', v); inc(ix.all, T.type + '|' + h, 'opp', v); } });
     ix.base = (type, phase, h) => {
       const a = ix.all[type + '|' + h] || { hit: 0, opp: 0 }, p = ix.rate[phase + '|' + h] || { hit: 0, opp: 0 };
       const g = (a.hit + 0.02) / (a.opp + 4);
       return (p.hit + P.m0 * g) / (p.opp + P.m0);
     };
     /* 期望值：不看對面、只看階段時本來就會被選幾次。實際次數比期望多＝真的是在回應。 */
+    const bases = {}, rows = new Map();
     for (const e of ix.ev) {
-      const cand = ids.filter(h => !e.t.has(h)); let z = 0; const q = {};
-      for (const h of cand) { q[h] = ix.base(e.type, e.phase, h); z += q[h]; }
+      const q = bases[e.phase] || (bases[e.phase] = Float64Array.from(ids, h => ix.base(e.type, e.phase, h))), cand = []; let z = 0;
+      for (let k = 0; k < ids.length; k++) if (!e.t.has(ids[k])) { cand.push(k); z += q[k]; }
       const own = e.type === 'pick' ? [...e.own, ...e.mates] : e.own;
       const A = e.type === 'pick' ? [[ix.resp, e.opp], [ix.syn, own]] : [[ix.banOpp, e.opp], [ix.banOwn, e.own]];
       for (const [tab, seen] of A) for (const s of seen) {
-        for (const h of cand) if (q[h] / z > 0.002) inc(tab, s + '>' + h, 'exp', (e.d.high ? P.high : 1) * q[h] / z);
+        let R = rows.get(tab); if (!R) rows.set(tab, R = {}); const row = R[s] || (R[s] = new Float64Array(ids.length)), m = (e.d.high ? P.high : 1) / z;
+        for (const k of cand) if (q[k] / z > 0.002) row[k] += m * q[k];
         inc(tab, s + '>' + e.hero, 'hit', e.d.high ? P.high : 1);
         const c = tab[s + '>' + e.hero]; if (e.d.high) { c.hn = (c.hn || 0) + 1; continue; } c.games++; if (e.d.winner === e.side) c.wins++;
         (c.src || (c.src = [])).push(e.d.id);
       }
     }
+    for (const [tab, R] of rows) for (const s in R) R[s].forEach((v, k) => { if (v) inc(tab, s + '>' + ids[k], 'exp', v); });
     ix.lift = (tab, s, h) => { const c = tab[s + '>' + h]; return c ? (c.hit + P.mPair) / (c.exp + P.mPair) : 1; };
     /* 實際對戰（不管先後）：同場敵對的勝負 */
     ix.vs = {};
