@@ -288,16 +288,25 @@
     return best && { hero: best.hero, when: best.when, games: best.games, wins: best.wins };
   }
   /* 連鎖：我方已選的角色（最近選的優先）最搭、現在還拿得到、對上對面也不吃虧的那一隻 */
+  /* 比這一手最高分少 3 分以上就不跳，免得最亮的反而不是好選擇 */
   function chainOf(own, opp, used, lane) {
-    const ix = X.ix;
+    const ix = X.ix; let best = null;
     for (const a of own.slice().reverse()) {
       const la = LANES.reduce((m, l) => ((ix.lane[a] || {})[l] || 0) > ((ix.lane[a] || {})[m] || 0) ? l : m, LANES[0]), st = { type: 'pick', own, opp, used, lane: '' };
       const c = partner(a, la, { ...st, own: own.filter(h => h !== a) }); if (!c) continue;
       const l = fit(ix, c.hero, openLanes(ix, own)).lane, o = { hero: c.hero, lane: l }, x = explain(o, st), u = ix.use[c.hero];
       if (x.score < 1 || (lane && l !== lane) || missing([...own, c.hero], true).length > 4 - own.length) continue;
+      if (best === null) { const t = { type: 'pick', n: own.length + opp.length, own, opp, used, lane }; best = Math.max(...mineTop(t, score(ix, t)).map(q => q.g.score)); }
+      if (best - x.score >= 3) continue;
       return { ...o, prob: 0, games: u.games, wins: u.wins, ...x, chain: { hero: a, games: c.games, wins: c.wins } };
     }
     return null;
+  }
+  /* 我方這一手最好的六隻。選了以後五路要排得滿：先看常走的路，隊友已經重疊時放寬到偶爾走的 */
+  function mineTop(st, all) {
+    const fits = (h, strict) => missing([...st.own, h], strict).length <= 4 - st.own.length;
+    const pool = [all.filter(o => fits(o.hero, true)), all.filter(o => fits(o.hero, false)), all].find(l => l.length) || all;
+    return pool.slice(0, 20).filter((o, k) => k < 6 || o.p >= 0.004).map((o, k) => ({ o, k, g: gradeOf(o.hero, st, o.lane) })).sort((x, y) => (x.g.grade || 9) - (y.g.grade || 9) || y.g.score - x.g.score || x.k - y.k).slice(0, 6);
   }
   function recommend({ format, picks, stepIndex, lane, mine, mySide }) {
     format = FORMATS[format] ? format : 'ranked'; const steps = FORMATS[format].steps, i = stepIndex === undefined ? stateAt(format, picks) : stepIndex;
@@ -315,10 +324,7 @@
       if (extra && !top.some(o => opp.some(e => known(o.hero, e, o.lane).length))) top = [...top.slice(0, 5), extra];
     }
     /* 我方選角：從職業隊會選的前 20 隻裡，挑加分最多的六隻 */
-    /* 選了以後五路要排得滿：先看常走的路，隊友已經重疊時放寬到偶爾走的 */
-    const fits = (h, strict) => missing([...own, h], strict).length <= 4 - own.length;
-    const pool = !(mine && s.type === 'pick') ? all : [all.filter(o => fits(o.hero, true)), all.filter(o => fits(o.hero, false)), all].find(l => l.length) || all;
-    if (mine && s.type === 'pick') top = pool.slice(0, 20).filter((o, k) => k < 6 || o.p >= 0.004).map((o, k) => ({ o, k, g: gradeOf(o.hero, st, o.lane) })).sort((x, y) => (x.g.grade || 9) - (y.g.grade || 9) || y.g.score - x.g.score || x.k - y.k).slice(0, 6).map(x => x.o);
+    if (mine && s.type === 'pick') top = mineTop(st, all).map(x => x.o);
     const items = top.map(o => { const u = X.ix.use[o.hero]; return { hero: o.hero, prob: o.p, games: u.games, wins: u.wins, lane: o.lane, ...explain(o, st) }; });
     if (s.type === 'pick') {
       const nxt = steps[i + 1], now = nxt && nxt.type === 'pick' && nxt.side === s.side && !picks[i + 1], later = steps.some((t, k) => k > i && t.type === 'pick' && t.side === s.side && !picks[k]);
@@ -336,6 +342,16 @@
     const can = team.map(h => { const x = X.data.heroes.find(y => y.id === h), w = x.lanes || {}, t = LANES.reduce((a, l) => a + (w[l] || 0), 0); return LANES.filter(l => strict && t ? (w[l] || 0) / t >= 0.15 : w[l] || (x.routes || []).includes(l)); }), at = {};
     const seat = (i, seen) => can[i].some(l => { if (seen.has(l)) return false; seen.add(l); if (at[l] === undefined || seat(at[l], seen)) { at[l] = i; return true; } return false; });
     can.forEach((_, i) => seat(i, new Set())); return LANES.filter(l => at[l] === undefined);
+  }
+  /* 一隊怎麼分五路最合理：每隻走自己常走的路，合起來最順的分法。排不進去的那隻就寫它最常走的路 */
+  function seats(team) {
+    const hs = team.map(h => X.data.heroes.find(y => y.id === h)), w = hs.map(x => { const l = x.lanes || {}, t = LANES.reduce((a, k) => a + (l[k] || 0), 0); return LANES.map(k => t && l[k] ? l[k] / t : (x.routes || []).includes(k) ? (t ? 0.02 : 1 / x.routes.length) : 0); });
+    let best = -1e9, out = [];
+    (function go(i, seen, v, at) {
+      if (i === team.length) { if (v > best) { best = v; out = at; } return; }
+      LANES.forEach((_, k) => { if (!seen.includes(k)) go(i + 1, [...seen, k], v + (w[i][k] ? Math.log(w[i][k]) : -100), [...at, k]); });
+    })(0, [], 0, []);
+    return out.map((k, i) => LANES[w[i][k] ? k : w[i].indexOf(Math.max(...w[i]))]);
   }
   /* 預估勝率：兩邊隊友搭不搭的差距。試過加角色勝率和對位，沒看過的比賽反而猜得更差（tests/winrate_study.js），所以只用搭配；
      猜對約六成，七成以上不準，封頂在 70% */
@@ -363,6 +379,6 @@
   function init(data) { X = { data, name: Object.fromEntries(data.heroes.map(h => [h.id, h.zh])) }; X.pro = X.ix = build(data); }
   /* 要不要把高端玩家的排位算進來；算過一次就留著，切換不用重算 */
   function useHigh(on) { on = !!on && !!(X.data.high && X.data.high.drafts.length); if (on && !X.mix) X.mix = build(X.data, { high: true }); X.ix = on ? X.mix : X.pro; X.on = on; return on; }
-  root.Engine = { FORMATS, LANES, LANE_ZH, recommend, init, useHigh, _build: build, _score: score,  _events: events, _P: P };
+  root.Engine = { FORMATS, LANES, LANE_ZH, recommend, init, useHigh, seats, _build: build, _score: score,  _events: events, _P: P };
   if (root.DATA) init(root.DATA);
 })(typeof window !== 'undefined' ? window : globalThis);

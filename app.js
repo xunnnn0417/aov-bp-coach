@@ -310,9 +310,10 @@
   }
 
   function summary(r) {
+    const ids = side => steps().map((s, i) => s.side === side && s.type === 'pick' ? state.picks[i] : null).filter(Boolean), at = { blue: window.Engine.seats(ids('blue')), red: window.Engine.seats(ids('red')) }, laneOf = (side, id) => at[side][ids(side).indexOf(id)];
     const team = side => el('div', { className: 'sum ' + side }, el('h3', {}, SIDE[side], side === state.mySide && el('b', {}, '我')),
       el('ul', {}, steps().map((s, i) => [s, state.picks[i]]).filter(([s]) => s.side === side && s.type === 'pick').map(([, id]) =>
-        el('li', {}, id ? face(id) : '', el('b', {}, id ? zh(id) : '沒禁'), id && el('i', {}, LANE[mainLane(HERO.get(id)) || HERO.get(id).routes?.[0]] || '')))));
+        el('li', {}, id ? face(id) : '', el('b', {}, id ? zh(id) : '沒禁'), id && el('i', {}, LANE[laneOf(side, id)] || '')))));
     const w = r?.win, pc = w && Math.round(w.blue * 100), pair = (p, t) => p && el('li', {}, t, el('b', {}, p.pair.map(zh).join('＋')), ` ${p.wins} 勝 ${p.games - p.wins} 敗`);
     const short = w ? ['blue', 'red'].filter(s => w.missing[s].length) : [];
     const say = w && (short.length ? '算不準' : Math.abs(pc - 50) < 5 ? '兩邊差不多，看操作' : `${SIDE[pc > 50 ? 'blue' : 'red']}${(pc > 50 ? 'blue' : 'red') === state.mySide ? '（我）' : ''}陣容比較好`);
