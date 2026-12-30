@@ -209,10 +209,11 @@
     }
     (X.data.matchups || []).filter(m => m.type === 'draft_tip' && m.good === h && m.confidence !== '低').slice(0, 2).forEach(m => rs.push({ kind: 'caster', w: 3.5, text: m.why_zh, url: m.source_url, source: `${m.source_type}・${m.date}` }));
     rs.sort((x, y) => y.w - x.w);
-    /* 外框等級：1 紅、2 橘、3 黃、4 綠、0 有問題；禁角只標克制 */
-    const has = k => tags.some(t => t.k === k), trouble = has('danger') || has('unlink');
-    const grade = st.type === 'ban' ? (has('counter') ? 2 : null) : trouble ? (has('counter') ? 3 : 0) : has('counter') ? (has('link') || safe || has('win') ? 1 : 2) : has('link') || safe ? 3 : 4;
-    return { highlight: hl, highlightTargets: [...new Set(targets)], warn, safe, tags, grade, reasons: rs.map(({ w, ...k }) => k) };
+    const gr = st.type === 'ban' ? null : gradeOf(h, st, tags), grade = gr && gr.grade;
+    if (gr && gr.good.length > 1) rs.unshift({ kind: 'data', text: gr.good.join('、') });
+    if (grade === 2 && gr.miss) rs.splice(1, 0, { kind: 'data', text: `沒給紅色：${gr.miss}` });
+    else if (grade === 0) rs.push({ kind: 'data', text: '勝率、跟隊友搭、對上對面的戰績加起來，排在最後 15%' });
+    return { highlight: hl, highlightTargets: [...new Set(targets)], warn, safe, tags, grade, score: gr ? gr.score : 0, reasons: rs.map(({ w, ...k }) => k) };
   }
 
   function basis(st) { const o = basis0(st); if (X.on) o.text += `，加上高端玩家排位 ${X.ix.high.length} 場`; return o; }
@@ -236,13 +237,43 @@
     let last = -1; picks.forEach((p, k) => { if (p !== undefined) last = k; }); i = Math.max(i, last + 1);
     return i;
   }
+  /* 同隊、對面一起上場的勝敗，只用世界賽 */
+  function records(ix) {
+    if (ix.duo) return; ix.duo = {}; ix.foe = {};
+    const add = (o, k, w) => { const c = o[k] || (o[k] = { g: 0, w: 0 }); c.g++; c.w += w; };
+    for (const d of ix.drafts) for (const s of ['blue', 'red']) {
+      const t = LANES.map(l => d.lanes[s][l]).filter(Boolean), o = LANES.map(l => d.lanes[other(s)][l]).filter(Boolean), w = d.winner === s ? 1 : 0;
+      for (const x of t) { for (const y of t) if (x !== y) add(ix.duo, x + '+' + y, w); for (const y of o) add(ix.foe, x + '+' + y, w); }
+    }
+    /* 總分排名門檻：前 15%／35%／55%／85%（tests/grade_check.js 用沒看過的比賽驗證，一級比一級低） */
+    const all = ix.drafts.flatMap(d => events(d).filter(e => e.type === 'pick').map(e => { const m = merits(ix, e.hero, e); return m.win + m.mate + m.foe; })).sort((x, y) => y - x);
+    ix.cut = [0.15, 0.35, 0.55, 0.85].map(q => all[Math.floor(q * all.length)]);
+  }
+  /* 三樣：自己的勝率、跟已選隊友一起時、對上已選對手時，各比五成多贏多少；不到 3 場的不算，場數少的往五成拉 */
+  const edge = (c, k) => c && c.g >= 3 ? (c.w - c.g / 2) / (c.g + k) : 0, mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  function merits(ix, h, st) {
+    const u = ix.use[h];
+    return { win: edge({ g: u.games, w: u.wins }, 15), mate: mean(st.own.map(a => edge(ix.duo[h + '+' + a], 8))), foe: mean(st.opp.map(e => edge(ix.foe[h + '+' + e], 8))) };
+  }
+  /* 顏色：紅＝總分前 15% 而且三樣都有、不會被對面剋，缺一樣或上場不到 10 次就是橘；橘黃綠灰照總分往下。1 紅 2 橘 3 黃 4 綠 0 灰 */
+  function gradeOf(h, st, tags) {
+    const ix = X.ix; records(ix);
+    const m = merits(ix, h, st), v = m.win + m.mate + m.foe, good = [], TH = 0.02;
+    const best = (list, tab) => list.map(o => [o, edge(tab[h + '+' + o], 8)]).sort((x, y) => y[1] - x[1])[0][0], rec = (tab, o) => { const c = tab[h + '+' + o]; return `${c.w} 勝 ${c.g - c.w} 敗`; };
+    const told = tags.find(t => t.k === 'counter');
+    if (m.win > 0) good.push('勝率高');
+    if (told) good.push(`剋${zh(told.hero)}`); else if (m.foe > TH) { const e = best(st.opp, ix.foe); good.push(`好打${zh(e)}（${rec(ix.foe, e)}）`); }
+    if (m.mate > TH) { const a = best(st.own, ix.duo); good.push(`跟${zh(a)}很搭（${rec(ix.duo, a)}）`); }
+    const k = ix.cut.findIndex(c => v >= c); let grade = k < 0 ? 0 : k + 1;
+    if (grade === 1 && (good.length < 3 || ix.use[h].games < 10 || tags.some(t => t.k === 'danger'))) grade = 2;
+    const lack = [!(m.win > 0) && '勝率不夠高', !told && !(m.foe > TH) && (st.opp.length ? '對上對面沒有比較好打' : '對面還沒選'), !(m.mate > TH) && (st.own.length ? '跟隊友沒有明顯好搭' : '隊友還沒選')].filter(Boolean);
+    const miss = tags.some(t => t.k === 'danger') ? '會被對面剋' : lack.length ? lack.join('、') : ix.use[h].games < 10 ? '上場太少' : '三樣都有，但總分還不到前 15%';
+    return { good, grade, score: v, miss };
+  }
   /* 這隻最值得搭誰：同隊一起上場夠多、勝率又高，而且那隻現在還拿得到、走的是還空著的路 */
   function partner(h, lane, st, when) {
     const ix = X.ix;
-    if (!ix.duo) {
-      ix.duo = {};
-      for (const d of ix.drafts) for (const s of ['blue', 'red']) { const t = LANES.map(l => d.lanes[s][l]).filter(Boolean); for (const x of t) for (const y of t) if (x !== y) { const c = ix.duo[x + '+' + y] || (ix.duo[x + '+' + y] = { g: 0, w: 0 }); c.g++; if (d.winner === s) c.w++; } }
-    }
+    records(ix);
     const need = openLanes(ix, [...st.own, h]); let best = null;
     for (const y of Object.keys(ix.lane)) {
       const c = ix.duo[h + '+' + y]; if (!c || c.g < 5 || c.w / c.g < 0.6 || y === h || st.used.has(y)) continue;

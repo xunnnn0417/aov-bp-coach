@@ -76,11 +76,13 @@
     edit = null; openRec = null; showBans = false; closeAsk();
     save(); render(); toast('退回上一步了');
   }
-  function reset(newGame) {
+  /* 重來＝下一場：清空並回到選藍紅方的主畫面 */
+  function reset() {
     closeAsk();
-    if (untouched() && !newGame) return toast('已經是空的了');
-    change({ ...blank(state.format), banSide: state.mySide || 'blue', ...(newGame ? { mySide: null } : {}) });
-    $('flow').scrollTop = 0; toast('已經清空，重新開始', true);
+    if (untouched() && !state.mySide) return toast('已經是空的了');
+    lane = '';
+    change({ ...blank(state.format), banSide: 'blue', mySide: null });
+    $('flow').scrollTop = 0; scrollTo(0, 0); toast('已經清空，選你是哪一方', true);
   }
   function setSide(side) {
     if (state.mySide === side) return toast(`你是${SIDE[side]}`);
@@ -236,20 +238,22 @@
     if (!s) { box.className = 'recs'; return box.replaceChildren(...summary(r)); }
     const mine = s.side === state.mySide;
     const title = mine ? (s.type === 'ban' ? '建議你禁' : '建議你選') : (s.type === 'ban' ? (banning() ? '對面禁了誰？' : '對面可能會禁') : '對面可能會選');
+    const even = x => (x.wins + 5) / (x.games + 10);
     const items = (r?.items || []).filter(x => HERO.has(x.hero) && !state.picks.includes(x.hero));
+    if (mine && s.type === 'pick') items.sort((a, b) => (a.grade || 9) - (b.grade || 9) || even(b) - even(a)); // 我方：紅的排最前面，同色照勝率（場數少的往五成拉）
     recIds = new Set(items.map(x => x.hero));
     box.className = `recs ${s.side} ${mine ? 'mine' : 'theirs'}`;
     box.replaceChildren(
-      el('div', { className: 'recs-head' }, el('h2', {}, title), LOOK && btn({ className: 'help', on: openSettings }, '圖案說明'), items.length > 0 && el('span', {}, '出現機率')),
+      el('div', { className: 'recs-head' }, el('h2', {}, title), btn({ className: 'help', on: openSettings }, '顏色說明'), items.length > 0 && el('span', {}, mine && s.type === 'pick' ? '勝率' : '出現機率')),
       r?.basis ? el('p', { className: 'basis' }, basisText(r.basis)) : '',
       r?.laneTaken ? el('p', { className: 'basis' }, `${mine ? '我方' : '對面'}看起來已經有人走${LANE[lane]}了`) : '',
       items.length ? el('ol', {}, items.map(x => recRow(x, s))) : el('p', { className: 'none' }, lane ? `${LANE[lane]}沒有其他建議，換一路或從全部角色選` : '這一手算不出建議，直接從全部角色選'),
-      edit === null && !banning() ? el('div', { className: 'recs-end' },
-        btn({ on: () => { closeAsk(); put(null, target()); toast(`${SIDE[s.side]}這手跳過`, true); } }, s.type === 'ban' ? '這手沒禁，跳過' : '這手不知道，跳過')) : '');
+      s.type === 'ban' && edit === null && !banning() ? el('div', { className: 'recs-end' },
+        btn({ on: () => { closeAsk(); put(null, target()); toast(`${SIDE[s.side]}這手沒禁`, true); } }, '這手沒禁')) : '');
   }
   const basisText = b => b.text || { exact: `完全一樣的局面 ${b.games} 場`, similar: `類似局面 ${b.games} 場`, general: `整體 ${b.games} 場` }[b.level] || '';
 
-  const KIND = { data: '數據', counter: '克制', synergy: '搭配', caster: '賽評', infer: '推測', high: '高端' };
+  const KIND = { data: '數據', counter: '克制', synergy: '搭配', caster: '選手', infer: '推測', high: '高端' };
   /* 新圖案還在試看：網址加 ?look=b 才顯示，定案後拿掉這個開關 */
   const LOOK = /[?&]look=b\b/.test(location.search);
   /* 為什麼推薦的小圖案：有對象的把對方頭像放旁邊 */
@@ -270,15 +274,16 @@
   function recRow(x, s) {
     const open = openRec === x.hero, reasons = x.reasons || [];
     const few = x.games > 0 && x.games < 5;
-    const pct = x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
+    const rate = s.side === state.mySide && s.type === 'pick'; // 我方選角看勝率，其他看出現機率
+    const pct = rate ? (x.games ? Math.round(x.wins / x.games * 100) + '%' : '—') : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
     const tags = (x.tags || []).slice().sort((a, b) => ICON[a.k].o - ICON[b.k].o).slice(0, 4);
-    return el('li', { className: `rec${!LOOK ? (x.highlight === 'counter' ? ' counter' : '') : x.grade === null || x.grade === undefined ? '' : ' g' + x.grade}${open ? ' open' : ''}` },
+    return el('li', { className: `rec${x.grade === null || x.grade === undefined ? '' : ' g' + x.grade}${open ? ' open' : ''}` },
       btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: `填進${label(s)}`, on: () => tap(x.hero) },
         face(x.hero),
         el('span', { className: 'rec-mid' },
           el('span', { className: 'rec-name' }, el('b', {}, zh(x.hero)), LANE[x.lane] && el('i', {}, LANE[x.lane]),
             LOOK ? tags.map(t => badge(t.k, t.hero)) : x.highlight && el('mark', { className: x.highlight }, `${x.highlight === 'counter' ? '克制' : '搭'} ${x.highlightTargets.map(zh).join('、')}`),
-            LOOK && x.grade === 1 && el('mark', {}, '最推薦')),
+            x.grade === 1 && el('mark', {}, '最推薦')),
           reasons[0] && el('span', { className: 'why' }, reasons[0].text),
           !LOOK && x.safe && el('span', { className: 'safe' }, '剋星不在了'),
           !LOOK && x.warn && el('span', { className: 'warn' }, x.warn)),
@@ -297,7 +302,7 @@
     return [el('div', { className: 'recs-head' }, el('h2', {}, '雙方陣容')),
       el('div', { className: 'sums' }, team('blue'), team('red')),
       el('ul', { className: 'sum-notes' }, (r?.summary || []).map(t => el('li', {}, t))),
-      el('div', { className: 'recs-end' }, btn({ className: 'primary', on: () => reset(true) }, '再來一場'))];
+      el('div', { className: 'recs-end' }, btn({ className: 'primary', on: () => reset() }, '再來一場'))];
   }
 
   /* ---------- 全部角色 ---------- */
