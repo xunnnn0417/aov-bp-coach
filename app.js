@@ -35,7 +35,7 @@
   const free = f => FORMATS[f].freeBans || 0;
   const blank = f => ({ format: f, picks: Array(free(f)).fill(null), banDone: false });
   let state = { ...blank(Object.keys(FORMATS)[0]), mySide: null, banSide: 'blue' };
-  let history = [], voiceUsed = false, tab = 'recs', lane = '';
+  let history = [], voiceUsed = false, tab = 'recs', lane = '', high = true;
   let edit = null, openRec = null, showBans = false;
 
   const valid = s => !!s && !!FORMATS[s.format] && (s.mySide === null || !!SIDE[s.mySide]) && !!SIDE[s.banSide] && typeof s.banDone === 'boolean' &&
@@ -50,10 +50,11 @@
       if (old.tab === 'picker') tab = 'picker';
       if (LANE[old.lane]) lane = old.lane;
     }
-    voiceUsed = !!old?.voiceUsed;
+    voiceUsed = !!old?.voiceUsed; high = old?.high !== false;
   } catch (e) { /* 存檔壞了就從頭開始 */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ state, history, voiceUsed, tab, lane })); } catch (e) { /* 無痕模式可能不給存 */ } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ state, history, voiceUsed, tab, lane, high })); } catch (e) { /* 無痕模式可能不給存 */ } };
 
+  const HIGH = window.DATA?.high?.drafts?.length || 0;
   const steps = () => FORMATS[state.format].steps;
   const freeN = () => free(state.format);
   const banning = () => freeN() > 0 && !state.banDone;
@@ -108,15 +109,10 @@
     } else tab = 'recs';
     change(patch, keepHistory);
   }
-  /* 點角色：放進目前這一格；從「建議你禁」點的一律放我方 */
-  function tap(id, fromRecs) {
+  /* 點角色：不管從建議還是全部角色點，都放進目前亮著的那一格 */
+  function tap(id) {
     if (state.picks.includes(id)) return;
-    let i = target();
-    if (fromRecs && banning() && !(edit !== null && steps()[edit].side === state.mySide)) {
-      i = emptyBan(state.mySide);
-      if (i < 0) return toast('我方禁滿了，要改就點上面那一格');
-    }
-    closeAsk(); put(id, i); clearSearch();
+    const i = target(); closeAsk(); put(id, i); clearSearch();
   }
   function startEdit(i) {
     closeAsk(); openRec = null;
@@ -161,6 +157,10 @@
     const focus = document.activeElement?.dataset?.k;
     $('start').hidden = !!state.mySide; $('app').hidden = !state.mySide;
     $('rankedRow').hidden = !FORMATS.ranked; $('ranked').checked = state.format === 'ranked';
+    // 高端玩家的資料是排位賽，只在排位賽模式用
+    const canHigh = HIGH > 0 && state.format === 'ranked';
+    $('highRow').hidden = $('highRow2').hidden = !canHigh; Engine.useHigh(canHigh && high);
+    for (const c of all('.js-high')) c.checked = high;
     if (state.mySide) {
       $('app').dataset.tab = tab;
       for (const b of all('[data-tab]')) if (b.tagName === 'BUTTON') b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
@@ -223,13 +223,7 @@
       el('strong', {}, '輪到', el('em', {}, SIDE[s.side] + (s.side === state.mySide ? '（我）' : '（對面）')), s.type === 'ban' ? '禁角' : '選角')));
   }
 
-  /* 排位賽禁角階段的建議永遠是給我方的 */
-  function recIndex() {
-    if (!banning()) return target();
-    if (edit !== null && steps()[edit].side === state.mySide) return edit;
-    const i = emptyBan(state.mySide);
-    return i >= 0 ? i : banSlots(state.mySide).pop();
-  }
+  const recIndex = () => target();
   function recommend(i) {
     try { return Engine.recommend({ format: state.format, picks: state.picks.slice(), mySide: state.mySide, stepIndex: i }); }
     catch (e) { console.error(e); return null; }
@@ -240,7 +234,7 @@
     $('app').classList.toggle('is-done', !s);
     if (!s) { box.className = 'recs'; return box.replaceChildren(...summary(r)); }
     const mine = s.side === state.mySide;
-    const title = mine ? (s.type === 'ban' ? '建議你禁' : '建議你選') : (s.type === 'ban' ? '對面可能會禁' : '對面可能會選');
+    const title = mine ? (s.type === 'ban' ? '建議你禁' : '建議你選') : (s.type === 'ban' ? (banning() ? '對面禁了誰？' : '對面可能會禁') : '對面可能會選');
     const items = (r?.items || []).filter(x => HERO.has(x.hero) && !state.picks.includes(x.hero));
     box.className = `recs ${s.side} ${mine ? 'mine' : 'theirs'}`;
     box.replaceChildren(
@@ -252,13 +246,13 @@
   }
   const basisText = b => b.text || { exact: `完全一樣的局面 ${b.games} 場`, similar: `類似局面 ${b.games} 場`, general: `整體 ${b.games} 場` }[b.level] || '';
 
-  const KIND = { data: '數據', counter: '克制', synergy: '搭配', caster: '賽評', infer: '推測' };
+  const KIND = { data: '數據', counter: '克制', synergy: '搭配', caster: '賽評', infer: '推測', high: '高端' };
   function recRow(x, s) {
     const open = openRec === x.hero, reasons = x.reasons || [], names = (x.highlightTargets || []).map(zh).join('、');
     const few = x.games > 0 && x.games < 5;
     const pct = x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
     return el('li', { className: `rec ${x.highlight || ''} ${open ? 'open' : ''}` },
-      btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: `填進${label(s)}`, on: () => tap(x.hero, true) },
+      btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: `填進${label(s)}`, on: () => tap(x.hero) },
         face(x.hero),
         el('span', { className: 'rec-mid' },
           el('span', { className: 'rec-name' }, el('b', {}, zh(x.hero)), LANE[x.lane] && el('i', {}, LANE[x.lane]),
@@ -410,6 +404,8 @@
   for (const b of all('button[data-tab]')) b.addEventListener('click', () => setTab(b.dataset.tab));
   for (const b of all('.js-undo')) b.addEventListener('click', undo);
   $('ranked').addEventListener('change', e => setFormat(e.target.checked ? 'ranked' : 'pro'));
+  for (const n of all('.js-high-note')) n.textContent = HIGH ? `${DATA.high.players.map(p => p.name).join('、')}近一個月的高段位排位 ${HIGH} 場` : '';
+  for (const c of all('.js-high')) c.addEventListener('change', e => { high = e.target.checked; save(); render(); });
   $('sideBtn').addEventListener('click', () => setSide(other(state.mySide)));
   $('resetBtn').addEventListener('click', () => reset());
   $('toast').lastElementChild.addEventListener('click', undo);
