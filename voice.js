@@ -86,7 +86,7 @@
       }
       for (const n of names) {
         const u = toUnits(n);
-        if (u.length) ix.push({ id: h.id, u, latin: u.every(x => x.latin), single: u.length === 1 && !u[0].latin });
+        if (u.length) ix.push({ nick: n !== h.zh && (h.aliases || []).includes(n), id: h.id, u, latin: u.every(x => x.latin), single: u.length === 1 && !u[0].latin });
       }
       const en = String(h.en || '').toLowerCase().replace(/[^a-z]/g, '');
       if (en) ix.push({ id: h.id, latin: true, en });
@@ -113,6 +113,7 @@
       if (e.latin) s = latin && (e.en || e.u.map(x => x.c).join('')) === latin ? 1 : 0;
       else if (latin) s = 0;
       else if (e.single) s = span.length === 1 && span[0].p === e.u[0].p ? similarity(span, e.u) : 0;
+      else if (e.nick) { s = span.length === e.u.length ? similarity(span, e.u) : 0; if (s < 0.97) s = 0; } // 綽號多半是平常用的詞：要字對或完全同音
       else if (e.short) { s = span.length === e.u.length ? similarity(span, e.u) : 0; s = s === 1 ? 0.99 : s >= 0.97 ? 0.9 : 0; } // 簡稱要字對或完全同音
       else if (span.length > 1) s = similarity(span, e.u);
       if (s >= floor && s > (best.get(e.id) || 0)) best.set(e.id, s);
@@ -128,14 +129,14 @@
   add('红方 红队 红色方 红色 红边 红军', { kind: 'side', side: 'red' });
   add('我们 我方 己方 咱们 我队 我 队友 我们家 我家', { kind: 'side', side: 'mine' });
   add('对面 对方 敌方 敌人 敌队 对手 他们 另一边', { kind: 'side', side: 'other' });
-  add('禁 禁用 禁掉 禁止 封 封掉 封锁 禁了 ban bans banned', { kind: 'type', type: 'ban' });
-  add('选 选用 选择 选了 选走 选到 选好 拿 拿了 拿下 拿走 拿到 挑 锁 锁定 锁了 锁掉 抢 抢走 抢了 抢下 秒 秒选 秒锁 秒拿 先选 先抢 先拿 pick picks picked', { kind: 'type', type: 'pick' });
+  add('禁 禁用 禁掉 禁止 封 封掉 封锁 禁了 按掉 首ban 必ban 帮ban b掉 首b ban bans banned', { kind: 'type', type: 'ban' });
+  add('选 选用 选择 选了 选走 选到 选好 拿 拿了 拿下 拿走 拿到 挑 锁 锁定 锁了 锁掉 抢 抢走 抢了 抢下 秒 秒选 秒锁 秒拿 先选 先抢 先拿 首选 首抢 首拿 尾选 锁下 掏出来 拿出来 选出来 亮出 亮出来 补上 pick picks picked', { kind: 'type', type: 'pick' });
   add('跟 根 和 还有 与 及 以及 加 加上 ，', { kind: 'conn' });
   add('了 的 啊 喔 哦 噢 呃 嗯 欸 诶 哎 唉 啦 吧 呀 耶 那 那个 这 这个 这边 那边 这手 就 就是 先 再 又 也 都 把 给 掉 一个 一只 一位 一下 现在 是 来 好 好的 要 角色 然后 接着 接下来 喂 刚刚 刚才 已经 直接 帮 帮我 请 最后 最后一个 只 位 轮到 没错 对 第一 第二 第三 第四 第五 第一个 第二个 第三个 第四个 第五个 第一手 第二手 第三手 第四手 第五手 选角 ok okay', { kind: 'fill' });
   add('放 放掉 放出来 放给他 放给对面 留 留给 让他拿 让他选 让 送', { kind: 'let' }); // 「放洛倫」＝不禁、讓它出來：後面那隻不能填
   add('不 别 没 没有 不要 不能 不用 不会 不想 不可以', { kind: 'neg' });
   add('吗 呢 谁 什么 怎么 为什么 为何 要不要 会不会 能不能 可不可以 是不是 好不好 哪 哪个 哪只 几', { kind: 'ask' });
-  add('觉得 可以 应该 如果 可能 还是 想 想要 会 或 或者 或是 昨天 上次 上场 上一场 上把 之前 以前 朋友 假如 好像 考虑 建议 推荐 最好 不然 要是 万一 怕 不对 不是 错了 等等 等一下 上一步 重来 打 玩 用 出 克制 克 比较 常常 每次 都会', { kind: 'hedge' });
+  add('觉得 可以 应该 如果 可能 还是 想 想要 会 或 或者 或是 昨天 上次 上场 上一场 上把 之前 以前 朋友 假如 好像 考虑 建议 推荐 最好 不然 要是 万一 怕 不对 不是 错了 等等 等一下 上一步 重来 打 玩 用 出 克制 克 康特 counter 比较 常常 每次 都会', { kind: 'hedge' });
   add('这版 版本 这个版本 改版 下一个 上一个 来一个 又来一个 同一个 每一个 这一个 那一个 哪一个', { kind: 'other' });
   const KEY_MAX = 5;
   // 辨識常把「禁／ban／選／pick」聽成這些；只有在開頭、講完哪一方、或上一隻角色後面才認
@@ -146,7 +147,8 @@
   for (const w of words('pic pig big pk peak peek pik')) TYPE_LIKE.set(w, 'pick');
   const SIDE_LIKE = new Map([['lan fang', 'blue'], ['nan fang', 'blue'], ['lan dui', 'blue'], ['hong fang', 'red'], ['hong dui', 'red'], ['hong huang', 'red']]);
   // 平常講話就會出現的同音詞：不能當成角色自動填
-  const DAILY = new Set(words('宝贝 闪电 神力 刀锋 魔王 牛魔 麦克 夏洛 布莱 娜丝 丽丝 莉安 安娜')); // 平常也會講的簡稱：要有「選／禁」或講哪一方才算
+  const DAILY = new Set(words('宝贝 神力 刀锋 魔王 麦克 娜丝 丽丝 莉安 安娜 爷爷 老爷爷 老头 小青 石头 虫子 牛牛 朵朵 人鱼')); // 平常也會講的：要有「選／禁」或講哪一方才算
+  const ANIMAL = new Set(words('闪电 牛魔 猴子 兔子 狐狸 小狐狸 蝴蝶 蝙蝠 大象 青蛙 熊猫 猫熊 甲虫 鳗鱼 章鱼 鲨鱼 石头人 花剑 酪梨 鸟人')); // 只講這兩個字：先問再填
   const COMMON = new Set(words('一个 一格 一下 以下 业绩 野鸡 夜景 他啦 没啦 古墓 爱你 爱理 用 紧 最近 输 书 蓝 烂 今 进 近 永 素 速 兰'));
 
   /* ---------- 斷詞：找總分最高的切法 ---------- */
@@ -299,12 +301,12 @@
       if (!h.verb && residual > 0) continue;                    // 只是聊到角色
       if (h.lone && !h.verb) continue;
       if (h.common && !h.verb) continue;
-      if (bare && DAILY.has(h.text)) continue;
+      if (bare && (DAILY.has(h.text) || (ANIMAL.has(h.text) && segs.some(s => s.kind !== 'hero' && s.kind !== 'fill' && s.kind !== 'conn')))) continue;
       if (bare && !literal && h.len <= 2 && h.top < 0.97) continue; // 兩個字又不完全同音，太容易誤中
       const second = h.cands[1] ? h.cands[1].score : 0;
       const tie = second >= h.top - 1e-9;
       let sure = literal ? !tie : h.top >= SURE && h.top - second >= MARGIN;
-      if (hedged || h.common) sure = false;
+      if (hedged || h.common || (bare && ANIMAL.has(h.text))) sure = false;
       if (h.lone && (!literal || h.afterConn)) sure = false;
       if (residual > (literal ? 3 : 2)) sure = false;
       if (!sure && !literal && residual > 4) continue;
