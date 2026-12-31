@@ -428,5 +428,5 @@
     };
   }
 
-  root.Voice = { parse, parseAlternatives, search, create, supported: !!Rec };
+  root.Voice = { fold, parse, parseAlternatives, search, create, supported: !!Rec };
 })(typeof window !== 'undefined' ? window : globalThis);

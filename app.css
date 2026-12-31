@@ -188,7 +188,10 @@ mark.synergy { background: none; color: var(--teal); padding: 0; }
 
 /* 全部角色 */
 .picker { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
-.picker input { flex: none; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.find { flex: none; display: flex; gap: 6px; }
+.find button { flex: none; padding: 0 12px; font-size: 15px; white-space: nowrap; }
+.find button[aria-expanded="true"] { background: #fff; color: #10151b; }
+.picker input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .picker input::placeholder { color: #98a3b1; }
 .lanes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
 .lanes button { padding: 0; font-size: 14px; font-weight: 400; background: var(--panel); white-space: nowrap; }
@@ -203,6 +206,19 @@ mark.synergy { background: none; color: var(--teal); padding: 0; }
 .tile.used::after { content: attr(data-used); position: absolute; top: 0; left: 0; width: 100%; aspect-ratio: 1; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: #dbe1e8; }
 
 /* 手機下方按鈕：拇指按得到 */
+/* 注音鍵盤 */
+.kb { flex: none; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.kb-head { display: flex; gap: 6px; margin-bottom: 6px; }
+.kb-head > button { flex: none; min-height: 44px; padding: 0 10px; font-size: 14px; white-space: nowrap; }
+.kb-words { flex: 1; min-width: 0; display: flex; gap: 4px; align-items: center; overflow-x: auto; scrollbar-width: none; }
+.kb-words button { flex: none; min-width: 44px; min-height: 44px; padding: 0 10px; font-size: 19px; white-space: nowrap; }
+.kb-words span { color: var(--mute); font-size: 15px; white-space: nowrap; }
+.kb-keys { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); grid-template-rows: repeat(4, 46px); gap: 4px; }
+.kb-keys button { min-width: 0; min-height: 0; padding: 0; font-size: 21px; font-weight: 700; }
+.kb-keys .fn { font-size: 14px; background: none; border: 1px solid var(--line); }
+.kb-keys button:disabled { opacity: .28; }
+.app.kb-open ~ .toast { top: 6px; bottom: auto; } /* 提示移到上面，不要蓋住鍵盤 */
+
 .bar { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin: 0 -8px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
 .bar button { min-height: 50px; padding: 0 4px; font-size: 15px; white-space: nowrap; }
 .is-done .picker, .is-done .lanes, .is-done #findBtn { display: none; }
@@ -261,6 +277,17 @@ mark.synergy { background: none; color: var(--teal); padding: 0; }
   .rec-more { min-height: 44px; }
   .grid:not(.searching) .tile.in-recs, .grid:not(.searching) h3.in-recs { display: none; }
   .recs-end { padding: 6px 0 2px; }
+  /* 鍵盤打開：建議先讓開，角色在上、鍵盤固定在最下面 */
+  .kb-open .recs, .kb-open .bar { display: none; }
+  .kb-open .grid:not(.searching) .tile.in-recs { display: flex; }
+  .kb-open .grid:not(.searching) h3.in-recs { display: block; }
+  .kb-open .picker { min-height: 100%; }
+  .kb { position: sticky; bottom: 0; z-index: 3; margin-top: auto; padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 0; background: var(--bg); }
+  .kb-keys { grid-template-rows: repeat(4, clamp(36px, 5.4vh, 46px)); }
+}
+/* 小手機打開鍵盤：先收起標題、分路和禁角，留位置給角色 */
+@media (max-width: 699px) and (max-height: 760px) {
+  .kb-open .top, .kb-open .minis, .kb-open .lanes:has([data-lane=""][aria-pressed="true"]) { display: none; } /* 有選分路就留著，才知道只找那一路 */
 }
 /* 矮螢幕（手機橫放）：改成整頁捲動，不然中間只剩一條縫 */
 @media (max-height: 520px) {
@@ -268,6 +295,8 @@ mark.synergy { background: none; color: var(--teal); padding: 0; }
   .flow { overflow: visible; }
   .recs, .picker, .grid { overflow: visible; flex: none; }
   .grid h3 { position: static; }
+  .kb { position: sticky; bottom: 0; z-index: 3; }
+  .kb-keys { grid-template-rows: repeat(4, 34px); }
   .bar { position: sticky; bottom: 0; }
 }
 
@@ -282,6 +311,7 @@ mark.synergy { background: none; color: var(--teal); padding: 0; }
   .pool, .pooled.mini-bans .pool { grid-template-columns: repeat(10, minmax(0, 1fr)); }
   .pooled.mini-bans .pool { display: grid; }
   .board .minis { display: none; }
+  .kb-head .js-undo { display: none; }
   .mini-bans .bans { display: grid; }
   .mini-bans h2 { grid-row: 1 / 3; }
   .turn-tools { display: flex; }

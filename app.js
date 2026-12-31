@@ -90,7 +90,7 @@
   function reset() {
     closeAsk();
     if (untouched() && !state.mySide) return toast('已經是空的了');
-    lane = '';
+    lane = ''; clearSearch(); openKb(false);
     change({ ...blank(state.format), skip: [], banSide: 'blue', mySide: null });
     $('flow').scrollTop = 0; scrollTo(0, 0); toast('已經清空，選你是哪一方', true);
   }
@@ -123,6 +123,7 @@
   function tap(id) {
     if (state.picks.includes(id)) return;
     const i = target(); closeAsk(); put(id, i); clearSearch();
+    if (kbOpen && (!steps()[target()] || (narrow.matches && !banning()))) openKb(false); // 手機選角時收起來，才看得到下一手建議；禁角可以連續打
   }
   /* 右鍵：只清空那一格，輪到誰不變。中鍵：清空並跳到那一格，直接點新的角色就換好 */
   function clearSlot(i, jump) {
@@ -149,7 +150,7 @@
   }
 
   /* 正在操作時，先別讓頁面自動重新整理 */
-  Object.defineProperty(window, 'BP_BUSY', { configurable: true, get: () => !!(voice?.on || $('q').value || $('settings').open || !$('ask').hidden || edit !== null) });
+  Object.defineProperty(window, 'BP_BUSY', { configurable: true, get: () => !!(voice?.on || kbOpen || $('q').value || $('settings').open || !$('ask').hidden || edit !== null) });
 
   /* ---------- 小工具 ---------- */
   function el(tag, props, ...kids) {
@@ -364,16 +365,21 @@
   /* ---------- 全部角色 ---------- */
   const tiles = new Map(heroes.map(h => [h.id, btn({ className: 'tile', 'data-k': 'tile' + h.id, on: () => tap(h.id) }, face(h.id), el('span', { className: 'nm' }, h.zh))]));
   $('lanes').append(...[['', '全部'], ...LANES].map(([k, t]) => btn({ 'data-lane': k, on: () => { lane = k; openRec = null; save(); render(); for (const n of ['flow', 'recs', 'grid']) $(n).scrollTop = 0; } }, t)));
+  /* 打字找角色：有注音就用注音配對，不然照舊用國字或拼音；同樣符合的照禁用率排 */
+  function lookup(q) {
+    const list = byBan().filter(h => !lane || goes(h, lane));
+    return Zhuyin.has(q) ? Zhuyin.find(q, list) : Voice.search(q, list).map(id => ({ id }));
+  }
+  const byBan = () => { const rate = BANS[+useHigh()]; return heroes.slice().sort((a, b) => rate(b.id) - rate(a.id) || byUse(a, b)); };
   /* 全部：純照禁用率；單一路線：主要走這路的在前，偶爾也走的另外一段 */
   function sections(q) {
     if (q) {
-      const found = Voice.search(q, heroes).map(id => HERO.get(id));
-      return [['', lane ? found.filter(h => goes(h, lane)) : found]];
+      return [['', lookup(q).map(x => HERO.get(x.id))]];
     }
     const sorted = heroes.slice().sort(byUse);
     if (lane) return [[LANE[lane], sorted.filter(h => mainLane(h) === lane)], ['偶爾也走這路', sorted.filter(h => mainLane(h) !== lane && laneCount(h, lane))], ['其他選角（這屆沒走過這路）', sorted.filter(h => !laneCount(h, lane) && goes(h, lane))]];
-    const on = useHigh(), rate = BANS[+on]; // 「全部」不分路，純照禁用率由高到低；一樣高的看出場次數
-    return [[`照禁用率排（世界賽${on ? '＋高端玩家排位' : ''}）`, sorted.sort((a, b) => rate(b.id) - rate(a.id) || byUse(a, b))]];
+    // 「全部」不分路，純照禁用率由高到低；一樣高的看出場次數
+    return [[`照禁用率排（世界賽${useHigh() ? '＋高端玩家排位' : ''}）`, byBan()]];
   }
   let shownKey = null, shown = [];
   function renderGrid() {
@@ -397,7 +403,35 @@
     }
     /* 整類都在上面推薦過：標題也標記起來，手機上一起藏，不留空標題 */
     let head = null; for (const n of $('grid').children) { if (n.tagName === 'H3') { head = n; n.classList.add('in-recs'); } else if (head && !n.classList.contains('in-recs')) head.classList.remove('in-recs'); }
+    if (kbOpen) renderKb();
   }
+
+  /* ---------- 注音鍵盤：排列跟一般注音鍵盤一樣，不用打聲調 ---------- */
+  let kbOpen = false;
+  const narrow = matchMedia('(max-width: 699px)');
+  const KEYS = ['ㄅㄉ  ㄓ  ㄚㄞㄢㄦ', 'ㄆㄊㄍㄐㄔㄗㄧㄛㄟㄣ', 'ㄇㄋㄎㄑㄕㄘㄨㄜㄠㄤ', 'ㄈㄌㄏㄒㄖㄙㄩㄝㄡㄥ'];
+  const typeIn = v => { hideToast(); $('q').value = v; renderGrid(); $('grid').scrollTop = 0; if (narrow.matches) $('flow').scrollTop = 0; };
+  const keyAt = (row, col, props, t) => { const b = btn(props, t); b.style.gridRow = row; b.style.gridColumn = col; return b; };
+  const keys = KEYS.flatMap((r, y) => [...r].map((c, x) => c === ' ' ? null : keyAt(y + 1, x + 1, { 'data-z': c, on: () => typeIn($('q').value + c) }, c)).filter(Boolean));
+  const kbDel = keyAt(2, 11, { className: 'fn', 'aria-label': '刪掉一個', on: () => typeIn([...$('q').value].slice(0, -1).join('')) }, '刪');
+  const kbClear = keyAt('3 / 5', 11, { className: 'fn', 'aria-label': '全部清空', on: () => typeIn('') }, '清空');
+  $('kbKeys').append(...keys, kbDel, kbClear);
+  function renderKb() {
+    const q = $('q').value.trim(), words = Zhuyin.has(q) ? [...new Set(lookup(q).map(x => x.text).filter(Boolean))].slice(0, 16) : [];
+    $('kbWords').replaceChildren(...(words.length ? words.map(w => btn({ on: () => typeIn(Zhuyin.choose(q, w)) }, w)) : [el('span', {}, q || '按第一個注音就開始找')]));
+    for (const k of keys) k.disabled = !lookup(q + k.dataset.z).length; // 按了也找不到的變暗
+    kbDel.disabled = kbClear.disabled = !q;
+  }
+  function openKb(on) {
+    kbOpen = on; $('kb').hidden = !on; $('app').classList.toggle('kb-open', on); $('kbBtn').setAttribute('aria-expanded', String(on));
+    if (on) { $('q').blur(); renderKb(); $('flow').scrollTop = 0; if (matchMedia('(max-height: 520px)').matches) $('picker').scrollIntoView(); }
+  }
+  $('kbWords').addEventListener('wheel', e => { if (e.deltaY) { e.preventDefault(); $('kbWords').scrollLeft += e.deltaY; } }, { passive: false }); // 滑鼠滾輪左右捲
+  $('kbBtn').addEventListener('click', () => openKb(!kbOpen));
+  $('kbClose').addEventListener('click', () => { clearSearch(); openKb(false); });
+  $('kb').addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') e.preventDefault(); }); // 滑鼠按鍵盤時，搜尋框的游標留著
+  $('q').addEventListener('focus', () => { if (kbOpen && matchMedia('(pointer: coarse)').matches) openKb(false); }); // 手機改用自己的鍵盤，兩個不要疊在一起
+
   function clearSearch() { if ($('q').value) { $('q').value = ''; renderGrid(); } }
   $('q').addEventListener('input', renderGrid);
   $('q').addEventListener('keydown', e => {
@@ -490,7 +524,7 @@
 
   /* ---------- 按鈕 ---------- */
   for (const b of all('button[data-side]')) b.addEventListener('click', () => setSide(b.dataset.side));
-  $('findBtn').addEventListener('click', () => { $('q').scrollIntoView({ block: 'start' }); $('q').focus({ preventScroll: true }); });
+  $('findBtn').addEventListener('click', () => openKb(true));
   for (const b of all('.js-undo')) b.addEventListener('click', undo);
   $('ranked').addEventListener('change', e => setFormat(e.target.checked ? 'ranked' : 'pro'));
   const HP = HIGH ? DATA.high.players.slice().sort((a, b) => b.games - a.games).map(p => p.name) : []; // 首頁只寫三位，設定裡列全部

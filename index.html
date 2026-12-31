@@ -58,9 +58,13 @@
   <section id="recs" class="recs"></section>
 
   <section id="picker" class="picker" aria-label="全部角色">
-    <input id="q" type="search" placeholder="打名字找角色" aria-label="打名字找角色" autocomplete="off" enterkeyhint="done">
+    <div class="find"><input id="q" type="search" placeholder="打名字或注音找角色" aria-label="打名字或注音找角色" autocomplete="off" enterkeyhint="done"><button type="button" id="kbBtn" aria-expanded="false" aria-controls="kb">注音鍵盤</button></div>
     <div id="grid" class="grid"></div>
     <p id="none" class="none" hidden>找不到這隻，換個字試試</p>
+    <div id="kb" class="kb" role="group" aria-label="注音鍵盤" hidden>
+      <div class="kb-head"><div id="kbWords" class="kb-words" role="group" aria-label="選字"></div><button type="button" class="js-undo">上一步</button><button type="button" id="kbClose">收起</button></div>
+      <div id="kbKeys" class="kb-keys"></div>
+    </div>
   </section>
   </div>
 
@@ -95,6 +99,8 @@
   <p id="meta"></p>
   <h3>滑鼠</h3>
   <p>在上面的格子按右鍵＝清空那一格；按中鍵＝清空並跳到那一格重選。手機點一下格子，再按「拿掉」或直接點新的角色。</p>
+  <h3>注音鍵盤</h3>
+  <p>按第一個注音就開始找，第一個字對上的排前面。每個字只打開頭也可以：ㄇㄊ＝莫托斯。上面會跳出國字，點了就變成字，可以接著打。</p>
   <h3>語音</h3>
   <p>可以說：「ban 洛倫」「對面選提米跟伊格」「上一步」「重來」「禁完了」。語音會送到瀏覽器廠商辨識。</p>
   <div class="settings-end"><button type="button" id="setClose">關閉</button></div>
@@ -105,6 +111,7 @@
 <script src="high.js"></script>
 <script src="engine.js"></script>
 <script src="voice.js"></script>
+<script src="zhuyin.js"></script>
 <script src="app.js"></script>
 <script src="live.js"></script>
 </body>
