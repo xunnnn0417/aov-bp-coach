@@ -28,6 +28,9 @@
   const goes = (h, l) => laneCount(h, l) > 0 || !!h.routes?.includes(l);
   const mainLane = h => LANES.map(x => x[0]).reduce((a, b) => laneCount(h, b) > laneCount(h, a) ? b : a, '');
   const byUse = (a, b) => USES.get(b.id) - USES.get(a.id);
+  /* 禁用率＝被禁幾場／總場數；有勾高端玩家就把他們的排位一起算 */
+  const banRate = withHigh => { const g = [...(DATA.drafts || []), ...(withHigh ? DATA.high?.drafts || [] : [])], n = {}; for (const d of g) for (const h of new Set((d.seq || []).filter(e => e.type === 'ban').map(e => e.hero))) n[h] = (n[h] || 0) + 1; return h => (n[h] || 0) / (g.length || 1); };
+  const BANS = [banRate(false), banRate(true)];
 
   /* ---------- 狀態 ---------- */
   const KEY = 'aov-bp-v2';
@@ -55,6 +58,7 @@
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ state, history, voiceUsed, lane, high })); } catch (e) { /* 無痕模式可能不給存 */ } };
 
   const HIGH = window.DATA?.high?.drafts?.length || 0;
+  const canHigh = () => HIGH > 0 && state.format === 'ranked', useHigh = () => canHigh() && high;
   const steps = () => FORMATS[state.format].steps;
   const freeN = () => free(state.format);
   const banning = () => freeN() > 0 && !state.banDone;
@@ -185,8 +189,7 @@
     $('start').hidden = !!state.mySide; $('app').hidden = !state.mySide;
     $('rankedRow').hidden = !FORMATS.ranked; $('ranked').checked = state.format === 'ranked';
     // 高端玩家的資料是排位賽，只在排位賽模式用
-    const canHigh = HIGH > 0 && state.format === 'ranked';
-    $('highRow').hidden = $('highRow2').hidden = !canHigh; Engine.useHigh(canHigh && high);
+    $('highRow').hidden = $('highRow2').hidden = !canHigh(); Engine.useHigh(useHigh());
     for (const c of all('.js-high')) c.checked = high;
     if (state.mySide) {
       for (const b of all('.js-undo')) b.disabled = !history.length;
@@ -350,7 +353,7 @@
   /* ---------- 全部角色 ---------- */
   const tiles = new Map(heroes.map(h => [h.id, btn({ className: 'tile', 'data-k': 'tile' + h.id, on: () => tap(h.id) }, face(h.id), el('span', { className: 'nm' }, h.zh))]));
   $('lanes').append(...[['', '全部'], ...LANES].map(([k, t]) => btn({ 'data-lane': k, on: () => { lane = k; openRec = null; save(); render(); for (const n of ['flow', 'recs', 'grid']) $(n).scrollTop = 0; } }, t)));
-  /* 全部：每隻只出現在最常走的那一路；單一路線：主要走這路的在前，偶爾也走的另外一段 */
+  /* 全部：純照禁用率；單一路線：主要走這路的在前，偶爾也走的另外一段 */
   function sections(q) {
     if (q) {
       const found = Voice.search(q, heroes).map(id => HERO.get(id));
@@ -358,11 +361,12 @@
     }
     const sorted = heroes.slice().sort(byUse);
     if (lane) return [[LANE[lane], sorted.filter(h => mainLane(h) === lane)], ['偶爾也走這路', sorted.filter(h => mainLane(h) !== lane && laneCount(h, lane))], ['其他選角（這屆沒走過這路）', sorted.filter(h => !laneCount(h, lane) && goes(h, lane))]];
-    return [...LANES.map(([k, t]) => [t, sorted.filter(h => mainLane(h) === k)]), ['這屆沒出場', sorted.filter(h => !mainLane(h))]];
+    const on = useHigh(), rate = BANS[+on]; // 「全部」不分路，純照禁用率由高到低；一樣高的看出場次數
+    return [[`照禁用率排（世界賽${on ? '＋高端玩家排位' : ''}）`, sorted.sort((a, b) => rate(b.id) - rate(a.id) || byUse(a, b))]];
   }
   let shownKey = null, shown = [];
   function renderGrid() {
-    const q = $('q').value.trim(), s = steps()[target()], key = lane + '|' + q;
+    const q = $('q').value.trim(), s = steps()[target()], key = lane + '|' + q + '|' + useHigh();
     $('grid').classList.toggle('searching', !!q);
     for (const b of $('lanes').children) b.setAttribute('aria-pressed', String(b.dataset.lane === lane));
     if (key !== shownKey) {
