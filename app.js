@@ -320,7 +320,7 @@
   /* prep＝現在輪到對面，只給我先準備，點了不會填進對面 */
   function recRow(x, s, prep) {
     const open = openRec === x.hero, reasons = x.reasons || [];
-    const few = x.games > 0 && x.games < 5;
+    const lg = x.league || { games: 0, wins: 0 }, world = x.games >= 5 || !lg.games, shown = world ? x : lg, few = shown.games > 0 && shown.games < 5; // 世界賽不到 5 場就改寫聯賽戰績
     const pts = x.points || [], sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
     const pct = x.chain || (s.side === state.mySide && s.type === 'pick') ? sign(x.score) : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
     const tags = (x.tags || []).slice().sort((a, b) => ICON[a.k].o - ICON[b.k].o).slice(0, 4);
@@ -337,7 +337,7 @@
           !LOOK && x.safe && el('span', { className: 'safe' }, '剋星不在了'),
           !LOOK && x.warn && el('span', { className: 'warn' }, x.warn)),
         el('span', { className: 'rec-num' }, el('b', {}, pct),
-          el('small', {}, x.games ? `整屆 ${x.wins} 勝 ${x.games - x.wins} 敗` : '沒有場數'), few && el('small', { className: 'few' }, '場數少')),
+          el('small', {}, shown.games ? `${world ? '世界賽' : '各國聯賽'} ${shown.wins} 勝 ${shown.games - shown.wins} 敗` : '沒有場數'), few && el('small', { className: 'few' }, '場數少')),
         x.combo && el('span', { className: 'combo' }, face(x.combo.hero), el('span', {}, x.combo.when === 'now' ? '這兩手一起拿' : '後面再補', el('b', {}, zh(x.combo.hero)), ` ${x.combo.wins} 勝 ${x.combo.games - x.combo.wins} 敗`))),
       btn({ className: 'rec-more', 'data-k': 'more' + x.hero, 'aria-expanded': String(open), 'aria-label': `${zh(x.hero)}的全部理由`, on: () => { openRec = open ? null : x.hero; render(); } }, open ? '收起' : '理由'),
       open && el('ul', { className: 'reasons' }, pts.map(q => el('li', {}, el('span', { className: 'kind ' + (q.v > 0 ? 'up' : 'down') }, `${sign(q.v)} 分`), el('span', {}, q.text + q.more))), reasons.map(q => el('li', {}, el('span', { className: 'kind ' + q.kind }, KIND[q.kind] || '說明'),
@@ -355,7 +355,7 @@
     const win = w && short.length ? el('div', { className: 'win' }, el('h3', {}, '預估勝率', el('small', {}, say)), el('p', { className: 'note' }, short.map(s => `${SIDE[s]}分路重疊，可能缺${w.missing[s].map(l => LANE[l]).join('、')}`).join('；') + '。五路排不滿，勝率算不準。')) : w && el('div', { className: 'win' }, el('h3', {}, '預估勝率', el('small', {}, say)),
       el('div', { className: 'win-bar', role: 'img', 'aria-label': `藍方 ${pc}%，紅方 ${100 - pc}%` }, both().map(s => { const n = s === 'blue' ? pc : 100 - pc, i = el('span', { className: s }, `${SIDE[s]} ${n}%`); i.style.flexGrow = n; return i; })),
       el('ul', {}, both().flatMap(s => [pair(w.sides[s].best, `${SIDE[s]}最搭：`), pair(w.sides[s].worst, `${SIDE[s]}不搭：`)])),
-      el('p', { className: 'note' }, w.few ? '有一邊的角色在世界賽很少一起出場，數字參考就好。' : '看隊友搭不搭來猜，拿沒看過的世界賽試，約 10 場猜對 6 場。照推薦選的話，數字會偏高。'));
+      el('p', { className: 'note' }, w.few ? '有一邊的角色在職業賽很少一起出場，數字參考就好。' : '看隊友搭不搭來猜，拿沒看過的世界賽試，約 10 場猜對 6 場。照推薦選的話，數字會偏高。'));
     return [el('div', { className: 'recs-head' }, el('h2', {}, '雙方陣容')), win || '',
       el('div', { className: 'sums' }, both().map(team)),
       el('ul', { className: 'sum-notes' }, (r?.summary || []).slice().sort((a, b) => b.startsWith(SIDE[state.mySide]) - a.startsWith(SIDE[state.mySide])).map(t => el('li', {}, t))),
@@ -527,6 +527,7 @@
   $('findBtn').addEventListener('click', () => openKb(true));
   for (const b of all('.js-undo')) b.addEventListener('click', undo);
   $('ranked').addEventListener('change', e => setFormat(e.target.checked ? 'ranked' : 'pro'));
+  const LG = DATA.leagues ? DATA.leagues.games.length : 0;
   const HP = HIGH ? DATA.high.players.slice().sort((a, b) => b.games - a.games).map(p => p.name) : []; // 首頁只寫三位，設定裡列全部
   for (const n of all('.js-high-note')) n.textContent = HIGH ? (n.closest('#settings') ? `${HP.join('、')}，近兩個月的高段位排位 ${HIGH} 場` : `${HP.slice(0, 3).join('、')}等 ${HP.length} 位近兩個月的高段位排位 ${HIGH} 場`) : '';
   for (const c of all('.js-high')) c.addEventListener('change', e => { high = e.target.checked; save(); render(); });
@@ -537,7 +538,7 @@
   $('legend').replaceChildren(...Object.keys(ICON).map(k => el('li', {}, badge(k), ICON[k].all)));
   function openSettings() {
     $('formats').replaceChildren(...Object.entries(FORMATS).map(([k, f]) => el('label', {}, el('input', { type: 'radio', name: 'format', value: k, checked: k === state.format }), el('span', {}, f.label))));
-    $('meta').textContent = [meta.event, meta.games ? `${meta.games} 場` : '', meta.updated && `更新：${meta.updated}`, meta.note].filter(Boolean).join('　') || '沒有資料說明';
+    $('meta').textContent = [meta.event, meta.games ? `${meta.games} 場` : '', LG && `台灣 GCS、泰國 RPL、越南 AOG 最近一季和世界賽外卡 ${LG} 場`, meta.updated && `更新：${meta.updated}`, meta.note].filter(Boolean).join('　') || '沒有資料說明';
     $('settings').showModal();
   }
   $('setBtn').addEventListener('click', openSettings);
