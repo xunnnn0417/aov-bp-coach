@@ -55,7 +55,7 @@
   /* ---------- 斷字 ---------- */
   const isHan = c => c >= '\u4e00' && c <= '\u9fff';
   function toUnits(text) {
-    const s = fold(String(text).normalize('NFKC').toLowerCase()).replace(/[()（）「」『』]/g, '').replace(/1(?=[个只下])/g, '一');
+    const s = fold(String(text).normalize('NFKC').toLowerCase()).replace(/\bb[\s.]*a[\s.]*n\b/g, 'ban').replace(/[()（）「」『』]/g, '').replace(/1(?=[个只下])/g, '一');
     const out = [];
     for (const m of s.matchAll(/[a-z][a-z'’-]*|[\u4e00-\u9fff]|[0-9]+|[^\s]/g)) {
       const w = m[0];
@@ -91,6 +91,15 @@
       const en = String(h.en || '').toLowerCase().replace(/[^a-z]/g, '');
       if (en) ix.push({ id: h.id, latin: true, en });
     }
+    /* 簡稱：三個字以上的名字，講前面或後面幾個字也通（弗洛倫→洛倫）。跟別隻同音（洛爾／蘿兒）或兩隻都有的，會變成跳出來問 */
+    const sound = u => u.map(x => x.p || x.c).join(' '), full = new Set(ix.filter(e => e.u).map(e => e.u.map(x => x.c).join(''))), have = new Set();
+    for (const h of heroes) {
+      const u = toUnits(h.zh.replace(/[（(].*/, '')); if (u.length < 3 || u.some(x => !x.p) || h.zh.startsWith('元流')) continue;
+      for (let n = 2; n < u.length; n++) for (const v of [u.slice(0, n), u.slice(-n)]) {
+        const k = sound(v); if (full.has(v.map(x => x.c).join('')) || have.has(h.id + k)) continue;
+        have.add(h.id + k); ix.push({ id: h.id, u: v, latin: false, single: false, short: true });
+      }
+    }
     indexCache.set(heroes, ix);
     return ix;
   }
@@ -104,6 +113,7 @@
       if (e.latin) s = latin && (e.en || e.u.map(x => x.c).join('')) === latin ? 1 : 0;
       else if (latin) s = 0;
       else if (e.single) s = span.length === 1 && span[0].p === e.u[0].p ? similarity(span, e.u) : 0;
+      else if (e.short) { s = span.length === e.u.length ? similarity(span, e.u) : 0; s = s === 1 ? 0.99 : s >= 0.97 ? 0.9 : 0; } // 簡稱要字對或完全同音
       else if (span.length > 1) s = similarity(span, e.u);
       if (s >= floor && s > (best.get(e.id) || 0)) best.set(e.id, s);
     }
@@ -116,15 +126,17 @@
   const add = (list, v) => { for (const w of words(list)) KEY.set(w, v); };
   add('蓝方 蓝队 蓝色方 蓝色 蓝边 蓝军', { kind: 'side', side: 'blue' });
   add('红方 红队 红色方 红色 红边 红军', { kind: 'side', side: 'red' });
-  add('我们 我方 己方 咱们 我队 我', { kind: 'side', side: 'mine' });
+  add('我们 我方 己方 咱们 我队 我 队友 我们家 我家', { kind: 'side', side: 'mine' });
   add('对面 对方 敌方 敌人 敌队 对手 他们 另一边', { kind: 'side', side: 'other' });
-  add('禁 禁用 禁掉 禁止 封 封掉 封锁 ban bans banned', { kind: 'type', type: 'ban' });
-  add('选 选用 选择 选了 选走 拿 拿下 拿走 挑 锁 锁定 抢 抢走 pick picks picked', { kind: 'type', type: 'pick' });
+  add('禁 禁用 禁掉 禁止 封 封掉 封锁 禁了 ban bans banned', { kind: 'type', type: 'ban' });
+  add('选 选用 选择 选了 选走 选到 选好 拿 拿了 拿下 拿走 拿到 挑 锁 锁定 锁了 锁掉 抢 抢走 抢了 抢下 秒 秒选 秒锁 秒拿 先选 先抢 先拿 pick picks picked', { kind: 'type', type: 'pick' });
   add('跟 根 和 还有 与 及 以及 加 加上 ，', { kind: 'conn' });
   add('了 的 啊 喔 哦 噢 呃 嗯 欸 诶 哎 唉 啦 吧 呀 耶 那 那个 这 这个 这边 那边 这手 就 就是 先 再 又 也 都 把 给 掉 一个 一只 一位 一下 现在 是 来 好 好的 要 角色 然后 接着 接下来 喂 刚刚 刚才 已经 直接 帮 帮我 请 最后 最后一个 只 位 轮到 没错 对 第一 第二 第三 第四 第五 第一个 第二个 第三个 第四个 第五个 第一手 第二手 第三手 第四手 第五手 选角 ok okay', { kind: 'fill' });
+  add('放 放掉 放出来 放给他 放给对面 留 留给 让他拿 让他选 让 送', { kind: 'let' }); // 「放洛倫」＝不禁、讓它出來：後面那隻不能填
   add('不 别 没 没有 不要 不能 不用 不会 不想 不可以', { kind: 'neg' });
   add('吗 呢 谁 什么 怎么 为什么 为何 要不要 会不会 能不能 可不可以 是不是 好不好 哪 哪个 哪只 几', { kind: 'ask' });
   add('觉得 可以 应该 如果 可能 还是 想 想要 会 或 或者 或是 昨天 上次 上场 上一场 上把 之前 以前 朋友 假如 好像 考虑 建议 推荐 最好 不然 要是 万一 怕 不对 不是 错了 等等 等一下 上一步 重来 打 玩 用 出 克制 克 比较 常常 每次 都会', { kind: 'hedge' });
+  add('这版 版本 这个版本 改版 下一个 上一个 来一个 又来一个 同一个 每一个 这一个 那一个 哪一个', { kind: 'other' });
   const KEY_MAX = 5;
   // 辨識常把「禁／ban／選／pick」聽成這些；只有在開頭、講完哪一方、或上一隻角色後面才認
   const TYPE_LIKE = new Map();
@@ -134,6 +146,7 @@
   for (const w of words('pic pig big pk peak peek pik')) TYPE_LIKE.set(w, 'pick');
   const SIDE_LIKE = new Map([['lan fang', 'blue'], ['nan fang', 'blue'], ['lan dui', 'blue'], ['hong fang', 'red'], ['hong dui', 'red'], ['hong huang', 'red']]);
   // 平常講話就會出現的同音詞：不能當成角色自動填
+  const DAILY = new Set(words('宝贝 闪电 神力 刀锋 魔王 牛魔 麦克 夏洛 布莱 娜丝 丽丝 莉安 安娜')); // 平常也會講的簡稱：要有「選／禁」或講哪一方才算
   const COMMON = new Set(words('一个 一格 一下 以下 业绩 野鸡 夜景 他啦 没啦 古墓 爱你 爱理 用 紧 最近 输 书 蓝 烂 今 进 近 永 素 速 兰'));
 
   /* ---------- 斷詞：找總分最高的切法 ---------- */
@@ -227,13 +240,19 @@
     if (cmd) return cmd;
 
     if (segs.some(s => s.kind === 'neg' || s.kind === 'ask')) return []; // 「不要選…」「要選誰」是在討論
+    /* 「我玩提米」「對面用洛倫」：講完哪一方、後面直接接角色、而且這句就講到這裡，才當成選 */
+    segs.forEach((s, i) => { if (s.kind === 'hedge' && /^(玩|用|出)$/.test(s.text) && segs.slice(0, i).some(x => x.kind === 'side') && segs.slice(0, i).every(x => x.kind === 'side' || x.kind === 'fill') && segs[i + 1]?.kind === 'hero' && segs.slice(i + 2).every(x => x.kind === 'fill')) segs[i] = { kind: 'type', type: 'pick', text: s.text }; });
     const hedged = segs.some(s => s.kind === 'hedge');
     const residual = segs.filter(s => s.kind === 'other').length;
     const real = s => s === 'mine' ? ctx.mySide || null : s === 'other' ? (ctx.mySide ? (ctx.mySide === 'blue' ? 'red' : 'blue') : null) : s;
 
     const out = [];
     let side = null, type = null, chain = false, verb = false, literalVerb = false, sideNear = false, gap = 0, heroesSinceType = 0;
+    let letGo = false;
     segs.forEach((s, i) => {
+      if (s.kind === 'let') { letGo = true; return; }
+      if (letGo && s.kind === 'hero') return;
+      if (s.kind === 'type' || s.kind === 'side') letGo = false;
       if (s.kind === 'other' || s.kind === 'hedge') {
         gap += s.text.length;
         if (gap > 1) chain = verb = sideNear = false;
@@ -267,7 +286,7 @@
         return;
       }
       if (s.kind === 'hero') {
-        out.push({ side, type, cands: s.cands, top: s.top, lone: s.lone, common: s.common, len: s.len, afterConn: s.afterConn, verb: verb && chain, sideNear: sideNear && chain });
+        out.push({ side, type, cands: s.cands, top: s.top, lone: s.lone, common: s.common, text: s.text, len: s.len, afterConn: s.afterConn, verb: verb && chain, sideNear: sideNear && chain });
         heroesSinceType++; gap = 0;
       }
     });
@@ -280,6 +299,7 @@
       if (!h.verb && residual > 0) continue;                    // 只是聊到角色
       if (h.lone && !h.verb) continue;
       if (h.common && !h.verb) continue;
+      if (bare && DAILY.has(h.text)) continue;
       if (bare && !literal && h.len <= 2 && h.top < 0.97) continue; // 兩個字又不完全同音，太容易誤中
       const second = h.cands[1] ? h.cands[1].score : 0;
       const tie = second >= h.top - 1e-9;
@@ -314,7 +334,10 @@
     if (!pool.length) return first;
     if (new Set(pool.map(sign)).size === 1) {
       const g = pool[pool.length - 1];
-      return g.map((x, i) => ({ ...x, side: x.side || first[i]?.side || null, type: x.type || first[i]?.type || null }));
+      return g.map((x, i) => { // 第一種聽法想的是別隻：兩邊都列出來問，不直接填
+        const f = first[i], clash = f && !f.sure && !f.candidates.some(c => c.id === x.candidates[0].id);
+        return { ...x, side: x.side || f?.side || null, type: x.type || f?.type || null, sure: x.sure && !clash, candidates: clash ? [x.candidates[0], ...f.candidates].slice(0, 3) : x.candidates };
+      });
     }
     const same = pool.filter(r => r.length === first.length);
     return first.map((x, i) => {

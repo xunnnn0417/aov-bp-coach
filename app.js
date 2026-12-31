@@ -441,7 +441,7 @@
     state: (s, msg) => {
       const on = s === 'on';
       for (const b of all('.js-mic')) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.lastElementChild.textContent = on ? '停止' : '語音'; }
-      if (on) { say('正在聽，直接說「對面禁拓冥」', 'live'); if (!voiceUsed) { voiceUsed = true; save(); } }
+      if (on) { say('正在聽，直接說「ban 洛倫」「對面選趙雲」', 'live'); if (!voiceUsed) { voiceUsed = true; save(); } }
       else if (s === 'error') say(msg, 'bad');
       else say(idleHint());
     },
