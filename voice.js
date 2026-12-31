@@ -140,8 +140,8 @@
   const KEY_MAX = 5;
   // 辨識常把「禁／ban／選／pick」聽成這些；只有在開頭、講完哪一方、或上一隻角色後面才認
   const TYPE_LIKE = new Map();
-  for (const c of '进近金紧尽今劲浸班搬办半扳般斑版板') TYPE_LIKE.set(c, 'ban');
-  for (const w of words('ben bang band bun bam')) TYPE_LIKE.set(w, 'ban');
+  for (const c of '进近金紧尽今劲浸班搬办半扳般斑版板伴拌绊颁变棒') TYPE_LIKE.set(c, 'ban');
+  for (const w of words('ben bang band bun bam van bon been')) TYPE_LIKE.set(w, 'ban');
   for (const c of '宣旋悬玄轩') TYPE_LIKE.set(c, 'pick');
   for (const w of words('pic pig big pk peak peek pik')) TYPE_LIKE.set(w, 'pick');
   const SIDE_LIKE = new Map([['lan fang', 'blue'], ['nan fang', 'blue'], ['lan dui', 'blue'], ['hong fang', 'red'], ['hong dui', 'red'], ['hong huang', 'red']]);
@@ -178,7 +178,7 @@
       const u = units[i], v = units[i + 1];
       if (v && u.p && v.p && SIDE_LIKE.has(u.p + ' ' + v.p)) take(2, 1.4, { kind: 'side', side: SIDE_LIKE.get(u.p + ' ' + v.p), text: text(2) });
       if ((u.c === '蓝' || u.c === '红') && v && KEY.get(v.c)?.kind === 'type') take(1, 1.1, { kind: 'side', side: u.c === '蓝' ? 'blue' : 'red', text: u.c });
-      if (TYPE_LIKE.has(u.c) && ['start', 'side', 'hero', 'conn', 'fill'].includes(prev)) take(1, 0.6, { kind: 'type', type: TYPE_LIKE.get(u.c), like: true, text: u.c });
+      if (TYPE_LIKE.has(u.c) && ['start', 'side', 'hero', 'conn', 'fill'].includes(prev) && !(!/^(start|side)$/.test(prev) && /^[伴拌绊颁变棒]$/.test(u.c))) take(1, 0.6, { kind: 'type', type: TYPE_LIKE.get(u.c), like: true, text: u.c });
       for (let len = 1; len <= 8 && i + len <= n; len++) {
         const span = units.slice(i, i + len);
         const lone = len === 1 && !span[0].latin;
