@@ -458,7 +458,8 @@
   $('findBtn').addEventListener('click', () => { $('q').scrollIntoView({ block: 'start' }); $('q').focus({ preventScroll: true }); });
   for (const b of all('.js-undo')) b.addEventListener('click', undo);
   $('ranked').addEventListener('change', e => setFormat(e.target.checked ? 'ranked' : 'pro'));
-  for (const n of all('.js-high-note')) n.textContent = HIGH ? `${DATA.high.players.map(p => p.name).join('、')}近一個月的高段位排位 ${HIGH} 場` : '';
+  const HP = HIGH ? DATA.high.players.slice().sort((a, b) => b.games - a.games).map(p => p.name) : []; // 首頁只寫三位，設定裡列全部
+  for (const n of all('.js-high-note')) n.textContent = HIGH ? (n.closest('#settings') ? `${HP.join('、')}，近兩個月的高段位排位 ${HIGH} 場` : `${HP.slice(0, 3).join('、')}等 ${HP.length} 位近兩個月的高段位排位 ${HIGH} 場`) : '';
   for (const c of all('.js-high')) c.addEventListener('change', e => { high = e.target.checked; save(); render(); });
   $('sideBtn').addEventListener('click', () => setSide(other(state.mySide)));
   $('resetBtn').addEventListener('click', () => reset());
