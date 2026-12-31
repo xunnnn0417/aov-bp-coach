@@ -15,6 +15,7 @@ i, em { font-style: normal; }
 button, input { font: inherit; color: inherit; }
 button { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); font-weight: 700; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button:disabled { cursor: default; }
+.slot:disabled { pointer-events: none; } /* 按到還沒到的格子時不要跳瀏覽器選單 */
 .link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); font-weight: 700; text-decoration: none; }
 :focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
 @media (hover: hover) { button:not(:disabled):hover { filter: brightness(1.18); } }

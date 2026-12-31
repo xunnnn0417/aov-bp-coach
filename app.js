@@ -40,7 +40,7 @@
   let edit = null, openRec = null, showBans = false;
 
   const valid = s => !!s && !!FORMATS[s.format] && (s.mySide === null || !!SIDE[s.mySide]) && !!SIDE[s.banSide] && typeof s.banDone === 'boolean' &&
-    Array.isArray(s.picks) && s.picks.length <= FORMATS[s.format].steps.length && s.picks.every(p => p === null || HERO.has(p)) &&
+    (s.skip === undefined || (Array.isArray(s.skip) && s.skip.every(Number.isInteger))) && Array.isArray(s.picks) && s.picks.length <= FORMATS[s.format].steps.length && s.picks.every(p => p === null || HERO.has(p)) &&
     (!free(s.format) || (s.banDone ? s.picks.length >= free(s.format) : s.picks.length === free(s.format)));
   try {
     localStorage.removeItem('aov-bp-v1'); // 舊版存檔格式不同，直接丟掉
@@ -60,16 +60,17 @@
   const banning = () => freeN() > 0 && !state.banDone;
   const label = s => SIDE[s.side] + TYPE[s.type];
   const banSlots = side => steps().map((s, i) => i).filter(i => i < freeN() && steps()[i].side === side);
-  const emptyBan = (side, picks = state.picks) => banSlots(side).find(i => !picks[i]) ?? -1;
+  const emptyBan = (side, picks = state.picks) => { const e = banSlots(side).filter(i => !picks[i]); return e.find(i => !state.skip?.includes(i)) ?? e[0] ?? -1; };
   /* 選角被拿掉的空格要先補，才輪到下一手 */
-  const hole = () => state.picks.findIndex((p, i) => !p && steps()[i]?.type === 'pick');
-  const target = () => edit ?? (banning() ? emptyBan(state.banSide) : hole() >= 0 ? hole() : state.picks.length);
+  /* skip＝右鍵清空的格子：先不跳過去，其他手都選完才回來補 */
+  const hole = late => state.picks.findIndex((p, i) => !p && steps()[i]?.type === 'pick' && (late || !state.skip?.includes(i)));
+  const target = () => edit ?? (banning() ? emptyBan(state.banSide) : hole() >= 0 ? hole() : state.picks.length < steps().length || hole(true) < 0 ? state.picks.length : hole(true));
   const untouched = () => !state.picks.some(Boolean) && state.picks.length <= freeN() && !state.banDone;
 
   function change(patch, keepHistory) {
     if (!keepHistory) history = [...history, state].slice(-60);
     state = { ...state, ...patch };
-    edit = null; openRec = null; showBans = false;
+    edit = null; openRec = null; showBans = false; hideToast(); // 舊提示的「復原」會變成復原別步
     save(); render(); $('recs').scrollTop = 0;
     if (!banning()) $('flow').scrollTop = 0; // 填禁角時留在原位，才能一隻接一隻點
   }
@@ -84,7 +85,7 @@
     closeAsk();
     if (untouched() && !state.mySide) return toast('已經是空的了');
     lane = '';
-    change({ ...blank(state.format), banSide: 'blue', mySide: null });
+    change({ ...blank(state.format), skip: [], banSide: 'blue', mySide: null });
     $('flow').scrollTop = 0; scrollTo(0, 0); toast('已經清空，選你是哪一方', true);
   }
   function setSide(side) {
@@ -96,7 +97,7 @@
   function setFormat(f) {
     if (!FORMATS[f] || f === state.format) return;
     const had = !untouched();
-    closeAsk(); change({ ...blank(f), banSide: state.mySide || 'blue' }, !state.mySide);
+    closeAsk(); change({ ...blank(f), skip: [], banSide: state.mySide || 'blue' }, !state.mySide);
     if (state.mySide) toast(had ? '賽制換了，禁選已清空' : '賽制換了', true);
   }
   function bansDone() {
@@ -108,7 +109,7 @@
     if (i < 0 || i >= steps().length) return;
     const picks = state.picks.slice(); picks[i] = id;
     while (picks.length > freeN() && !picks[picks.length - 1] && steps()[picks.length - 1].type === 'pick') picks.pop(); // 拿掉最後一手＝回到那一手
-    const patch = { picks };
+    const patch = { picks, skip: (state.skip || []).filter(k => k !== i && k < picks.length) };
     if (banning()) {
       const side = steps()[i].side, next = emptyBan(side, picks) >= 0 ? side : other(side);
       if (emptyBan(next, picks) >= 0) patch.banSide = next; else patch.banDone = true; // 兩邊都禁滿就開始選
@@ -120,6 +121,25 @@
     if (state.picks.includes(id)) return;
     const i = target(); closeAsk(); put(id, i); clearSearch();
   }
+  /* 右鍵：只清空那一格，輪到誰不變。中鍵：清空並跳到那一格，直接點新的角色就換好 */
+  function clearSlot(i, jump) {
+    const id = state.picks[i], side = state.banSide, now = target(), was = edit;
+    if (!jump && !id) return;
+    if (!id) { if (i < state.picks.length && i !== now) { edit = null; startEdit(i); } return; }
+    closeAsk(); put(null, i);
+    if (jump) { if (target() !== i) { edit = i; render(); } }
+    else {
+      if (banning() && emptyBan(side) >= 0) state = { ...state, banSide: side };
+      if (i < state.picks.length && (banning() || steps()[i].type === 'pick') && now !== i) state = { ...state, skip: [...state.skip, i] };
+      if (was !== null && was !== i && was < steps().length) edit = was; // 正在改別格就繼續改那格
+      save(); render();
+    }
+    toast(jump ? `${zh(id)}清空了，直接選新的` : `清空${zh(id)}了`, true);
+  }
+  { const slotOf = e => { const n = e.target.closest?.('[data-slot]'); return n ? +n.dataset.slot : -1; };
+    $('board').addEventListener('contextmenu', e => { if (e.pointerType === 'touch') return; e.preventDefault(); const i = slotOf(e); if (i >= 0) clearSlot(i, false); }); // 手機長按不算，免得誤清
+    $('board').addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); }); // 不要跳出捲動圖示
+    $('board').addEventListener('auxclick', e => { if (e.button !== 1) return; e.preventDefault(); const i = slotOf(e); if (i >= 0) clearSlot(i, true); }); }
   function startEdit(i) {
     closeAsk(); openRec = null;
     if (banning() && !state.picks[i]) { edit = null; state = { ...state, banSide: steps()[i].side }; save(); } // 點空的禁角格＝切到那一邊
@@ -189,9 +209,9 @@
         if (s.side !== side) return;
         const isFree = i < freeN(), id = state.picks[i], filled = i < state.picks.length;
         const where = isFree ? `${label(s)}角` : `第 ${i + 1 - freeN()} 手 ${label(s)}`;
-        const say = where + (id ? ` ${zh(id)}，點一下可以改` : i === now ? ' 現在填這裡' : isFree ? ' 空的' : filled ? (s.type === 'ban' ? ' 沒禁，點一下可以改' : ' 還沒選') : ' 還沒到');
+        const say = where + (id ? ` ${zh(id)}，點一下可以改；右鍵清空，中鍵更換` : i === now ? ' 現在填這裡' : isFree ? ' 空的' : filled ? (s.type === 'ban' ? ' 沒禁，點一下可以改' : ' 還沒選') : ' 還沒到');
         slots[s.type].push(btn({
-          className: `slot ${s.type}${i === now ? ' now' : lit(i) ? ' now2' : ''}${id ? ' has' : ''}`, disabled: !filled, 'aria-label': say, title: say, 'data-k': 'slot' + i, on: () => startEdit(i),
+          className: `slot ${s.type}${i === now ? ' now' : lit(i) ? ' now2' : ''}${id ? ' has' : ''}`, disabled: !filled, 'aria-label': say, title: say, 'data-k': 'slot' + i, 'data-slot': String(i), on: () => startEdit(i),
         }, id ? face(id) : el('span', { className: 'num' }, isFree ? '' : filled && s.type === 'ban' ? '沒禁' : String(i + 1 - freeN())), s.type === 'pick' && el('span', { className: 'nm' }, id ? zh(id) : '')));
       });
       $(side).replaceChildren(
@@ -200,9 +220,9 @@
         el('div', { className: 'bans', role: 'group', 'aria-label': SIDE[side] + '禁角' }, slots.ban));
     }
     $('minis').replaceChildren(...['blue', 'red'].map(side => {
-      const ids = steps().map((s, i) => s.side === side && s.type === 'ban' ? state.picks[i] : null).filter(Boolean);
+      const at = steps().map((s, i) => s.side === side && s.type === 'ban' && state.picks[i] ? i : -1).filter(i => i >= 0), ids = at.map(i => state.picks[i]);
       return btn({ className: side, 'aria-expanded': String(showBans), 'aria-label': `${SIDE[side]}禁角：${ids.map(zh).join('、') || '沒有'}，點一下可以改`, on: () => { showBans = !showBans; render(); } },
-        el('span', {}, '禁'), ids.length ? ids.map(face) : el('small', {}, '沒有'));
+        el('span', {}, '禁'), ids.length ? at.map(i => { const f = face(state.picks[i]); f.dataset.slot = i; return f; }) : el('small', {}, '沒有'));
     }));
   }
 
@@ -213,7 +233,7 @@
       box.className = 'turn editing ' + s.side;
       return box.replaceChildren(
         el('div', { className: 'turn-text', role: 'status' }, el('small', {}, `改${label(s)}角`), el('strong', {}, id ? zh(id) : '選一隻')),
-        id && btn({ on: () => { put(null, edit); if (!bansLeft) toast(`拿掉${zh(id)}了`, true); } }, '拿掉'),
+        ...(id ? [btn({ on: () => { put(null, edit); if (!bansLeft) toast(`拿掉${zh(id)}了`, true); } }, '拿掉')] : []),
         btn({ on: () => { edit = null; render(); } }, '不改了'));
     }
     if (banning()) {
