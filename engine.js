@@ -23,7 +23,7 @@
   };
   FORMATS.champ.steps = FORMATS.pro.steps;
   const other = s => (s === 'blue' ? 'red' : 'blue');
-  const P = { m0: 12, mPair: 5, lamResp: 0.9, lamSyn: 0.7, lamBan: 0.6, open: 1.35, cGood: 1.3, cBad: 0.6, high: 2, cGone: 1.3, lgBase: 0.05, lgBan: 0.1, lgSyn: 0.3, lgResp: 0.3, lgRec: 1, hiRec: 0.85, hiCap: 6, lvK: 30, duoOver: 1, duoSay: 1, duoMin: 8, chainMin: 15, duoLv1: 0.03, duoLv2: 0.06, duoLift: 1.4, duoCap: 1, firstAt: 0.035, firstShare: 0.25, lv1: 0.04, lv2: 0.08, ageDrop: 0.4, coldG: 15, oldRec: 0.4, extra: 2, tierUp: 0.5, tierDown: 2.5, lgWin: 0.25, lgLane: 0.25 };
+  const P = { m0: 12, mPair: 5, lamResp: 0.9, lamSyn: 0.7, lamBan: 0.6, open: 1.35, cGood: 1.3, cBad: 0.6, high: 2, cGone: 1.3, lgBase: 0.05, lgBan: 0.1, lgSyn: 0.3, lgResp: 0.3, lgRec: 1, hiRec: 0.85, hiCap: 6, lvK: 30, duoOver: 1, duoSay: 1, duoMin: 8, chainMin: 15, duoLv1: 0.03, duoLv2: 0.06, duoLift: 1.4, duoCap: 1, firstAt: 0.035, firstShare: 0.25, lv1: 0.04, lv2: 0.08, ageDrop: 0.4, coldG: 15, sayG: 30, fewG: 20, negG: 30, winPt: 0, g1: 4, g2: 3, g3: 2, oldRec: 0.4, extra: 2, tierUp: 0.5, tierDown: 2.5, lgWin: 0.25, lgLane: 0.25 };
   let X = null;
 
   /* 把一場的順序攤成一筆一筆的「事件」。同一手連選兩隻時，兩隻都只看得到這手之前的東西。 */
@@ -314,7 +314,7 @@
   }
   const soloOf = (ix, h) => rel(ix, 'h', h) || { pg: 0, pw: 0, hg: 0, hw: 0, g: 0, w: 0 };
   const recOf = h => { records(X.ix); const c = soloOf(X.ix, h); return { pg: c.pg, pw: c.pw, hg: c.hg, hw: c.hw }; };
-  const recText = c => c && (c.pg || c.hg || c.og) ? `（${[c.pg && `職業賽 ${c.pw} 勝 ${c.pg - c.pw} 敗`, c.hg && `高端場 ${c.hw} 勝 ${c.hg - c.hw} 敗`, c.og && `之前賽季 ${c.ow} 勝 ${c.og - c.ow} 敗`].filter(Boolean).join('、')}）` : '';
+  const recText = c => c && (c.pg || c.hg || c.og) ? `（${[c.pg && `職業賽 ${c.pw} 勝 ${c.pg - c.pw} 敗`, c.hg && `高端場 ${c.hw} 勝 ${c.hg - c.hw} 敗`, c.og && `之前賽季 ${c.ow} 勝 ${c.og - c.ow} 敗`].filter(Boolean).join('、')}${c.pg + c.hg + (c.og || 0) < P.fewG ? '，場數少' : ''}）` : '';
   /* 一起上場的戰績好不好：至少 3 場，場數少的往五成拉。2 很好、1 不錯、0 普通、負的就是反過來 */
   const rawOf = c => ({ g: c.pg + c.hg + (c.og || 0), w: c.pw + c.hw + (c.ow || 0) });
   function level(c) { if (!c || c.g < 3 || rawOf(c).g < 4) return 0; const t = rawOf(c), e = (c.w - c.g / 2) / (c.g + P.lvK), z = Math.abs(e); if (e * (t.w - t.g / 2) <= 0) return 0; return Math.sign(e) * (z >= P.lv2 ? (c.g < 5 ? 1 : 2) : z >= P.lv1 ? 1 : 0); } // 不到 5 場最多算一級；跟看得到的勝敗方向相反（打折造成的）就不算
@@ -332,27 +332,28 @@
     return { c, up, q, lift, base: Math.round(e * 100) };
   }
   /* 加分扣分（使用者定的規則；加幾分由 tests/tune_tiers.js 試算 108 種挑的，各色勝率用 tests/engine_tiers.js 驗）：
-     對面每一隻：好打或選手說剋 +1／很好打 +2，反過來扣一樣多；每個隊友：搭 +1／很搭 +2，不搭扣一樣多；自己勝率只有 +1／-1
-     1 紅＝5 分以上，又好打對面、又搭隊友；2 橘＝4 分以上；3 黃＝3 分以上（橘黃都要至少兩個優點；好打一隻又搭一個隊友 2 分就算）；4 綠＝有加到分；0 灰＝沒加到分 */
+     對面每一隻：好打或選手說剋 +1／很好打 +2，反過來扣一樣多；每個隊友：搭 +1／很搭 +2，不搭扣一樣多；不到 30 場的最多扣 1。自己的總勝率不加不扣，只在同分時排先後（使用者定的：陣容適合就該推薦）
+     1 紅＝4 分以上，又好打對面、又搭隊友；2 橘＝3 分以上；3 黃＝2 分以上（橘黃都要至少兩個優點）；4 綠＝有加到分；0 灰＝沒加到分 */
+  const soft = (q, c) => q < -1 && rawOf(c).g < P.negG ? -1 : q; // 場數不到 negG 場，再難看也最多扣一分（使用者定的：十幾場說明不了什麼）
   function gradeOf(h, st, lane) {
     const ix = X.ix; records(ix);
     const list = [], c0 = soloOf(ix, h), cold = X.data.cold ? X.data.cold.includes(h) : c0.g < P.coldG, t0 = rawOf(c0); let up = 0, um = 0;
     for (const e of st.opp) {
-      const c = rel(ix, 'foe', h + '+' + e); let q = level(c), told = '';
-      const say = known(h, e, lane); if (say.length) { const t = cold && say.some(m => /★★★|超好打/.test(m.why_zh)) ? 2 : 1; if (q < t) { const no = q < 0 && rawOf(c).g >= 10; q = no ? 0 : t; told = '（選手說的）'; } } // 冷門角：選手說非常好打的算兩分；實際打 10 場以上都打輸的就不算
-      if (known(e, h, null, lane).length) { if (q >= 0) { q = q > 0 && rawOf(c).g >= 10 ? 0 : -1; told = '（選手說的）'; } }
+      const c = rel(ix, 'foe', h + '+' + e); let q = soft(level(c), c), told = '';
+      const say = known(h, e, lane); if (say.length) { const t = cold && say.some(m => /★★★|超好打/.test(m.why_zh)) ? 2 : 1; if (q < t) { const no = q < 0 && rawOf(c).g >= P.sayG; q = no ? 0 : t; told = '（選手說的）'; } } // 冷門角：選手說非常好打的算兩分；實戰要 sayG 場以上都相反才推翻：場數少又是整隊輸贏，對線吃虧看不出來（使用者定的）
+      if (known(e, h, null, lane).length) { if (q >= 0) { q = q > 0 && rawOf(c).g >= P.sayG ? 0 : -1; told = '（選手說的）'; } }
       if (q) list.push({ v: q, text: `${q > 0 ? (q > 1 ? '很好打' : '好打') : (q < -1 ? '很難打' : '難打')}${zh(e)}`, hero: e, more: told + recText(c) }); if (q > 0) up++;
     }
     for (const a of st.own) {
-      const d = duoOf(ix, h, a), c = d.c; let q = d.q, told = ''; if (P.duoSay && q < 1 && pairs(h, a).length) { q = q < 0 || (c && rawOf(c).g >= 10 && rawOf(c).w < rawOf(c).g / 2) ? 0 : 1; if (q) told = '（選手說的）'; }
+      const d = duoOf(ix, h, a), c = d.c; let q = soft(d.q, c), told = ''; if (P.duoSay && q < 1 && pairs(h, a).length) { q = q < 0 || (c && rawOf(c).g >= P.sayG && rawOf(c).w < rawOf(c).g / 2) ? 0 : 1; if (q) told = '（選手說的）'; }
       if (q) list.push({ v: q, text: `跟${zh(a)}${q > 1 ? '很搭' : q > 0 ? '搭' : q < -1 ? '很不搭' : '不搭'}`, hero: a, more: told + recText(c) + (d.base && q && !told ? `，照兩隻各自平常的勝率大約 ${d.base}%` : '') }); if (q > 0) um++;
     }
     if (cold) list.push({ v: -1, text: '冷門角', more: '（場數太少，不看它的勝率；要很剋對面又很搭隊友才會排前面）', cold: 1 }); // 使用者定的：冷門角不因勝率扣分，但起步低一分
-    else { const r = c0.g >= 8 ? c0.w / c0.g : 0.5; if (r >= 0.52 && t0.w > t0.g / 2) list.push({ v: 1, text: '勝率高', more: recText(c0) }); else if (r < 0.46 && t0.w < t0.g / 2) list.push({ v: -1, text: '勝率低', more: recText(c0) }); }
+    else if (P.winPt) { const r = c0.g >= 8 ? c0.w / c0.g : 0.5; if (r >= 0.52 && t0.w > t0.g / 2) list.push({ v: 1, text: '勝率高', more: recText(c0) }); else if (r < 0.46 && t0.w < t0.g / 2) list.push({ v: -1, text: '勝率低', more: recText(c0) }); }
     /* 強度榜：至少兩個人排過，公認強的加一分、弱的扣一分，同分時也讓強的排前面 */
     const ts = (X.data.tiers || {})[h] || {}, tr = lane ? ts[lane] : Object.values(ts).sort((x, y) => x[0] - y[0])[0], tier = tr ? tr[0] : 1.5; if (tr && tr[1] >= 2 && (tier <= P.tierUp || tier >= P.tierDown)) list.push({ v: tier <= P.tierUp ? 1 : -1, text: tier <= P.tierUp ? '版本強' : '版本弱', more: `（${tr[1]} 位台服高端玩家的強度榜平均 T${Math.round(tier * 2) / 2}）` });
     const score = list.reduce((x, y) => x + y.v, 0), n = up + um;
-    return { score, up, um, cold, tier, points: list.sort((x, y) => y.v - x.v), grade: score >= 5 && up && um ? 1 : score >= 4 && n >= 2 ? 2 : (score >= 3 && n >= 2) || (score >= 2 && up && um) ? 3 : score >= 1 || (score === 0 && n) ? 4 : 0 };
+    return { score, up, um, cold, tier, rate: cold ? 0.5 : (c0.w + P.lvK / 2) / (c0.g + P.lvK), points: list.sort((x, y) => y.v - x.v), grade: score >= P.g1 && up && um ? 1 : score >= P.g2 && n >= 2 ? 2 : score >= P.g3 && n >= 2 ? 3 : score >= 1 || (score === 0 && n) ? 4 : 0 };
   }
   /* 這隻最值得搭誰：同隊一起上場夠多、勝率又高，而且那隻現在還拿得到、走的是還空著的路 */
   function partner(h, lane, st, when) {
@@ -394,9 +395,10 @@
     const first = st.n < 3 && st.opp.length + st.own.length < 3 ? firstSet(X.ix) : null; if (first) all = [...all.filter(o => first.has(o.hero)), ...all.filter(o => !first.has(o.hero))];
     const fits = (h, strict) => missing([...st.own, h], strict).length <= 4 - st.own.length;
     const pool = [all.filter(o => fits(o.hero, true)), all.filter(o => fits(o.hero, false)), all].find(l => l.length) || all;
-    const weak = x => x.g.cold && !(x.g.up && x.g.um), late = x => +!!(first && !first.has(x.o.hero)), by = (x, y) => late(x) - late(y) || weak(x) - weak(y) || (x.g.grade || 9) - (y.g.grade || 9) || y.g.score - x.g.score || x.g.tier - y.g.tier || x.k - y.k, main = pool.slice(0, 20).filter((o, k) => k < 6 || o.p >= 0.004), seen = new Set(main.map(o => o.hero));
-    /* 平常不會上榜的角色：真的好打對面、又搭我方、沒有被剋，才拿進來比，最多 extra 隻；冷門角只有一邊優點的一律排最後 */
-    const more = st.own.length && st.opp.length ? pool.filter(o => !seen.has(o.hero) && o.lane && !st.used.has(o.hero)).map(o => ({ o, k: 99, g: gradeOf(o.hero, st, o.lane) })).filter(x => x.g.up && x.g.um && x.g.grade && !st.opp.some(e => known(e, x.o.hero, null, x.o.lane).length)).sort(by).slice(0, P.extra) : [];
+    const weak = x => x.g.cold && !(x.g.up && x.g.um), late = x => +!!(first && !first.has(x.o.hero)), by = (x, y) => late(x) - late(y) || weak(x) - weak(y) || (x.g.grade || 9) - (y.g.grade || 9) || y.g.score - x.g.score || x.g.tier - y.g.tier || (P.winPt ? 0 : y.g.rate - x.g.rate) || x.k - y.k, main = pool.slice(0, 20).filter((o, k) => k < 6 || o.p >= 0.004), seen = new Set(main.map(o => o.hero));
+    /* 平常不會上榜的角色：好打對面又搭我方、或好打對面兩隻以上，而且沒有被剋，才拿進來比，最多 extra 隻；冷門角只有一邊優點的一律排最後。
+       被剋看的是算完的分數：選手說會被剋的一律擋，除非實戰場數夠多又都打贏 */
+    const more = st.own.length && st.opp.length ? pool.filter(o => !seen.has(o.hero) && o.lane && !st.used.has(o.hero)).map(o => ({ o, k: 99, g: gradeOf(o.hero, st, o.lane) })).filter(x => x.g.up && (x.g.um || (x.g.up >= 2 && !x.g.cold)) && x.g.grade && !x.g.points.some(q => q.v < 0 && st.opp.includes(q.hero))).sort(by).slice(0, P.extra) : [];
     return [...main.map((o, k) => ({ o, k, g: gradeOf(o.hero, st, o.lane) })), ...more].sort(by).slice(0, 6);
   }
   function recommend({ format, picks, stepIndex, lane, mine, mySide }) {
