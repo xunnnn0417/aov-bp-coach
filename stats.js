@@ -11,7 +11,7 @@ try{Object.assign(st,JSON.parse(sessionStorage.getItem('bp-stats')||'{}'))}catch
 st.more=40;const load=()=>{S=Stats.of(st.pro);T=S.table();};load();
 if(!H[st.hero])st.hero='';if(!H[st.gq])st.gq='';
 const TABS={rate:'出場率表',see:'看到什麼選什麼',step:'每一手最常選',games:'每一場選角'};
-const COL=[['presence','出場率',r=>pc(r.presence)],['pick','上場',r=>r.pick],['ban','被禁',r=>r.ban],['winRate','勝率',r=>r.winRate==null?'－':`${pc(r.winRate)}${r.pick<5?' <span class="few">場數少</span>':''}`],['win','勝敗',r=>r.pick?`${r.win} 勝 ${r.g-r.win} 敗`:'－'],['blue','藍方選',r=>r.blue],['red','紅方選',r=>r.red]];
+const COL=[['presence','出場率',r=>pc(r.presence)],['pick','上場',r=>r.pick],['ban','被禁',r=>r.ban],['winRate','勝率',r=>r.winRate==null?'－':`${pc(r.winRate)}${r.pick<20?' <span class="few">場數少</span>':''}`],['win','勝敗',r=>r.pick?`${r.win} 勝 ${r.g-r.win} 敗`:'－'],['blue','藍方選',r=>r.blue],['red','紅方選',r=>r.red]];
 const chips=()=>`<div class="chips">${['',...Object.keys(LZ)].map(l=>`<button type="button" data-lane="${l}" aria-pressed="${st.lane===l}">${l?LZ[l]:'全部'}</button>`).join('')}</div>`;
 const inLane=h=>!st.lane||(LANES[h]||{})[st.lane]>0||(!LANES[h]&&(H[h].routes||[]).includes(st.lane));
 const from=()=>`職業賽 ${S.count('world')+S.count('league')} 場${st.pro?'':`、高端玩家排位 ${S.count('high')} 場`}`;
@@ -26,7 +26,7 @@ function versus(vs,h){const win=new Set(counters(h,true).map(m=>m.bad)),lose=new
  const f=c=>r=>cell(r.hero,`<b class="${c}">${pc(r.p)}</b>`,rec(r));return `<h4>常贏</h4>${list(up,f('good'))}<h4>常輸</h4>${list(dn,f('bad'))}`;}
 const counters=(h,mine)=>(D.matchups||[]).filter(m=>m.type==='counter'&&m[mine?'good':'bad']===h).sort((a,b)=>(b.confidence==='高')-(a.confidence==='高')||b.date.localeCompare(a.date));
 const said=(h,mine)=>list(counters(h,mine).slice(0,5),m=>cell(m[mine?'bad':'good'],m.lane?LZ[m.lane]:'','')).replace('沒有資料','還沒找到');
-const many=(h,mine)=>{const n=counters(h,mine).length;return n>5?`<small>（共 ${n}）</small>`:'';};
+const many=(h,mine)=>{const n=counters(h,mine).length;return n>5?`<small>（${n}）</small>`:'';};
 const why=(h,mine)=>{const L=counters(h,mine);return L.length?`<ul class="cnt">${L.map(m=>{const o=m[mine?'bad':'good'];return `<li>${who(o)}<span>${m.lane?`<b>${LZ[m.lane]}</b>　`:''}${esc(m.why_zh)}<br><a href="${esc(m.source_url)}" target="_blank" rel="noopener">${esc(m.source_type)}・${esc(m.date)}</a></span></li>`}).join('')}</ul>`:'<p class="note">還沒找到可信的來源</p>';};
 function see(){ if(!st.hero){const L=T.filter(r=>r.pick&&inLane(r.hero)&&(!st.q||H[r.hero].zh.includes(st.q)||(H[r.hero].aliases||[]).some(a=>a.includes(st.q)))).sort((a,b)=>b.pick-a.pick);
   return `<p class="note">對面選了誰？點一隻，看職業隊和高端玩家接著選什麼。</p><input class="search" id="sq" type="search" placeholder="打名字找角色" aria-label="打名字找角色" value="${esc(st.q)}">`+chips()+`<div class="pick-hero">${L.map(r=>`<button type="button" data-hero="${r.hero}">${img(r.hero)}${esc(H[r.hero].zh)}</button>`).join('')||'<p class="note">找不到這隻</p>'}</div>`;}
@@ -37,7 +37,7 @@ function see(){ if(!st.hero){const L=T.filter(r=>r.pick&&inLane(r.hero)&&(!st.q|
  <div><h3>對上誰</h3>${versus(x.vs,h)}</div>
  <div><h3>選手說的</h3><h4>${z}克制${many(h,true)}</h4>${said(h,true)}<h4>克制${z}${many(h,false)}</h4>${said(h,false)}</div></div>
  <details class="more-why"><summary>選手怎麼說、數字怎麼算</summary>
- <p class="note">下一手：對面看到${z}之後接著選的，世界賽${st.pro?'':'和高端玩家排位'}共 ${x.seen} 次看得到，勝敗是接招那隊的；「偏多」是比平常那一手更常選。各國聯賽沒有選角先後，算不進來。常同隊、對上誰：所有場次都算，勝敗是${z}這邊的；對上誰只列打過 10 場以上的，是整隊輸贏，不代表單挑強弱；標「場數少」的是不到 20 場，看看就好；不到 30 場又跟選手說的相反，就以選手為準、不列出來。角色大改過的，只算改版後。</p>
+ <p class="note">下一手：對面看到${z}之後接著選的，世界賽${st.pro?'':'和高端玩家排位'}共 ${x.seen} 次看得到，勝敗是接招那隊的；<span class="wide">「偏多」是比平常那一手更常選。</span>各國聯賽沒有選角先後，算不進來。常同隊、對上誰：所有場次都算，勝敗是${z}這邊的；對上誰只列打過 10 場以上的，是整隊輸贏，不代表單挑強弱；標「場數少」的是不到 20 場，看看就好；不到 30 場又跟選手說的相反，就以選手為準、不列出來。角色大改過的，只算改版後。</p>
  <div class="cols"><div><h3>${z}克制誰</h3>${why(h,true)}</div><div><h3>誰克制${z}</h3>${why(h,false)}</div></div></details>`;}
 const minis=(L,n)=>`<div class="row">${L.slice(0,6).map(r=>`<button type="button" class="mini" data-hero="${r.hero}">${img(r.hero)}<span>${esc(H[r.hero].zh)}<br><span class="dim">${r.n} 次 ${pc(r.n/n)}</span></span></button>`).join('')}</div>`;
 function step(){const n={bluepick:0,redpick:0,blueban:0,redban:0},hb=S.highBans();return `<p class="note">依照比賽順序，每一手最常做的選擇。選角${st.pro?'是世界賽':'把世界賽和高端玩家排位合起來算'}，禁角是世界賽的；各國聯賽沒有先後，算不進來。</p>`+(hb.games?`<div class="stepbox"><h3>高端玩家排位最常被禁</h3>${minis(hb.list,hb.games)}</div>`:'')+D.drafts[0].seq.map((q,i)=>{const s=S.step(i),k=++n[q.side+q.type];return `<div class="stepbox"><h3>第 ${i+1} 手　<span class="${q.side[0]}">${q.side==='blue'?'藍方':'紅方'}第 ${k} ${q.type==='ban'?'禁':'選'}</span></h3>${minis(s.list,s.n)}</div>`}).join('');}

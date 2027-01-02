@@ -304,7 +304,7 @@
   /* prep＝現在輪到對面，只給我先準備，點了不會填進對面 */
   function recRow(x, s, prep) {
     const open = openRec === x.hero, reasons = x.reasons || [];
-    const rc = x.rec || { pg: 0, pw: 0, hg: 0, hw: 0 }, pro = proOnly || !useHigh(), n = rc.pg + (pro ? 0 : rc.hg), wn = rc.pw + (pro ? 0 : rc.hw), few = n > 0 && n < 10; // 預設職業賽＋高端場一起算
+    const rc = x.rec || { pg: 0, pw: 0, hg: 0, hw: 0 }, pro = proOnly || !useHigh(), n = rc.pg + (pro ? 0 : rc.hg), wn = rc.pw + (pro ? 0 : rc.hw), few = n > 0 && n < 20; // 預設職業賽＋高端場一起算
     const duo = c => pro ? (c.pg ? ` 職業賽 ${c.pw} 勝 ${c.pg - c.pw} 敗` : ' 職業賽沒一起上過') : ` ${c.wins} 勝 ${c.games - c.wins} 敗`;
     const pts = x.points || [], sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
     const score = x.chain || s.side === state.mySide;
@@ -320,7 +320,7 @@
           el('span', { className: 'rec-name' }, el('b', {}, zh(x.hero)), LANE[x.lane] && el('i', {}, LANE[x.lane]), s.type === 'pick' && (window.DATA.skill || {})[x.hero] && el('i', { className: 'skill' }, '吃熟練度'),
             LOOK ? tags.map(t => badge(t.k, t.hero)) : x.highlight && el('mark', { className: x.highlight }, `${x.highlight === 'counter' ? '克制' : '搭'} ${x.highlightTargets.map(zh).join('、')}`),
             x.grade === 1 && !x.chain && (s.side === state.mySide ? el('mark', {}, '最推薦') : el('mark', { className: 'foe' }, '對面拿到會很強'))),
-          pts.length ? el('span', { className: 'why pts' }, pts.map(q => el('span', { className: q.v > 0 ? 'up' : 'down' }, el('b', {}, sign(q.v)), q.text))) : why && el('span', { className: 'why' }, why.text),
+          pts.length ? el('span', { className: 'why pts' }, pts.map(q => el('span', { className: q.v > 0 ? 'up' : 'down' }, el('b', {}, sign(q.v)), q.text, q.few && el('i', { className: 'few' }, '場數少')))) : why && el('span', { className: 'why' }, why.text),
           !LOOK && x.safe && el('span', { className: 'safe' }, '剋星不在了'),
           !LOOK && x.warn && el('span', { className: 'warn' }, x.warn)),
         el('span', { className: 'rec-num' }, el('span', { className: 'big' }, !score && el('i', {}, '會選的機率'), el('b', {}, pct)),

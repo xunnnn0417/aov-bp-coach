@@ -63,6 +63,7 @@ th:first-child, td:first-child { text-align: left; }
 .c .few { font-style: normal; } .c .good { color: #6fd08c; } .c .bad { color: #ff8f85; } .c .up { font-size: 12px; }
 .more-why summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; }
 @media (max-width: 699px) {
+  .note .wide { display: none; }
   .hero-head { gap: 8px; } .hero-head h2 { font-size: 18px; } .hero-head .dim { font-size: 13px; line-height: 1.35; } .hero-head .wide { display: none; } .hero-head .chips button { white-space: nowrap; padding: 0 8px; }
   .four .note { font-size: 13px; }
   .four { gap: 0 6px; } .four h3 { font-size: 13px; } .four h4 { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
