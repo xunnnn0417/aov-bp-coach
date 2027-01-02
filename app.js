@@ -320,7 +320,7 @@
   /* prep＝現在輪到對面，只給我先準備，點了不會填進對面 */
   function recRow(x, s, prep) {
     const open = openRec === x.hero, reasons = x.reasons || [];
-    const lg = x.league || { games: 0, wins: 0 }, world = x.games >= 5 || !lg.games, shown = world ? x : lg, few = shown.games > 0 && shown.games < 5; // 世界賽不到 5 場就改寫聯賽戰績
+    const rc = x.rec || { pg: 0, pw: 0, hg: 0, hw: 0 }, pro = rc.pg >= 5 || rc.pg >= rc.hg, n = pro ? rc.pg : rc.hg, wn = pro ? rc.pw : rc.hw, few = n > 0 && n < 5; // 職業賽不到 5 場就改寫高端場戰績
     const pts = x.points || [], sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
     const pct = x.chain || (s.side === state.mySide && s.type === 'pick') ? sign(x.score) : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
     const tags = (x.tags || []).slice().sort((a, b) => ICON[a.k].o - ICON[b.k].o).slice(0, 4);
@@ -337,7 +337,7 @@
           !LOOK && x.safe && el('span', { className: 'safe' }, '剋星不在了'),
           !LOOK && x.warn && el('span', { className: 'warn' }, x.warn)),
         el('span', { className: 'rec-num' }, el('b', {}, pct),
-          el('small', {}, shown.games ? `${world ? '世界賽' : '各國聯賽'} ${shown.wins} 勝 ${shown.games - shown.wins} 敗` : '沒有場數'), few && el('small', { className: 'few' }, '場數少')),
+          el('small', {}, n ? `${pro ? '職業賽' : '高端場'} ${wn} 勝 ${n - wn} 敗` : '沒有場數'), few && el('small', { className: 'few' }, '場數少')),
         x.combo && el('span', { className: 'combo' }, face(x.combo.hero), el('span', {}, x.combo.when === 'now' ? '這兩手一起拿' : '後面再補', el('b', {}, zh(x.combo.hero)), ` ${x.combo.wins} 勝 ${x.combo.games - x.combo.wins} 敗`))),
       btn({ className: 'rec-more', 'data-k': 'more' + x.hero, 'aria-expanded': String(open), 'aria-label': `${zh(x.hero)}的全部理由`, on: () => { openRec = open ? null : x.hero; render(); } }, open ? '收起' : '理由'),
       open && el('ul', { className: 'reasons' }, pts.map(q => el('li', {}, el('span', { className: 'kind ' + (q.v > 0 ? 'up' : 'down') }, `${sign(q.v)} 分`), el('span', {}, q.text + q.more))), reasons.map(q => el('li', {}, el('span', { className: 'kind ' + q.kind }, KIND[q.kind] || '說明'),
