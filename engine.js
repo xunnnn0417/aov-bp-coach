@@ -23,7 +23,7 @@
   };
   FORMATS.champ.steps = FORMATS.pro.steps;
   const other = s => (s === 'blue' ? 'red' : 'blue');
-  const P = { m0: 12, mPair: 5, lamResp: 0.9, lamSyn: 0.7, lamBan: 0.6, open: 1.35, cGood: 1.3, cBad: 0.6, high: 2, cGone: 1.3, lgBase: 0.05, lgBan: 0.1, lgSyn: 0.3, lgResp: 0.3, lgRec: 1, hiRec: 0.85, hiCap: 6, lvK: 30, duoOver: 1, duoSay: 1, duoMin: 8, chainMin: 15, duoLv1: 0.03, duoLv2: 0.06, duoLift: 1.4, duoCap: 1, firstAt: 0.035, firstShare: 0.25, lv1: 0.04, lv2: 0.08, ageDrop: 0.4, coldG: 15, sayG: 30, foeBig: 1, badMate: 1, topPt: 1, fewG: 20, negG: 30, posG: 30, winPt: 0, g1: 4, g2: 3, g3: 2, oldRec: 0.4, extra: 2, tierUp: 0.5, tierDown: 2.5, lgWin: 0.25, lgLane: 0.25 };
+  const P = { m0: 12, mPair: 5, lamResp: 0.9, lamSyn: 0.7, lamBan: 0.6, open: 1.35, cGood: 1.3, cBad: 0.6, high: 2, cGone: 1.3, lgBase: 0.05, lgBan: 0.1, lgSyn: 0.3, lgResp: 0.3, lgRec: 1, hiRec: 0.85, hiCap: 6, lvK: 30, duoOver: 1, duoSay: 1, duoMin: 8, chainMin: 15, duoLv1: 0.03, duoLv2: 0.06, duoLift: 1.4, duoCap: 1, firstAt: 0.035, firstShare: 0.25, lv1: 0.04, lv2: 0.08, ageDrop: 0.4, coldG: 15, sayG: 30, foeBig: 1, badMate: 1, topPt: 1, ambush: 2, mateFree: 1, fewG: 20, negG: 30, posG: 30, winPt: 0, g1: 4, g2: 3, g3: 2, oldRec: 0.4, extra: 2, tierUp: 0.5, tierDown: 2.5, lgWin: 0.25, lgLane: 0.25 };
   let X = null;
 
   /* 把一場的順序攤成一筆一筆的「事件」。同一手連選兩隻時，兩隻都只看得到這手之前的東西。 */
@@ -174,10 +174,11 @@
     const l = ix.lane[h] || {}, t = LANES.reduce((a, x) => a + (l[x] || 0), 0);
     if (!t) { const r = (X.route = X.route || Object.fromEntries(X.data.heroes.map(z => [z.id, z.routes || []])))[h] || []; return { f: 0.15, lane: r.find(x => need[LANES.indexOf(x)] > 0.5) || null }; } // 比賽沒人玩過的，照網路分路表猜走哪路
     let f = 0, best = null, bv = -1;
-    LANES.forEach((x, k) => { const v = (l[x] || 0) / t * need[k]; f += v; if (v > bv) { bv = v; best = x; } });
+    LANES.forEach((x, k) => { const v = Math.max((l[x] || 0) / t, coldRoute(h, x) ? 0.1 : 0) * need[k]; f += v; if (v > bv) { bv = v; best = x; } });
     return { f: Math.max(f, 0.005), lane: best };
   }
 
+  function coldRoute(h, lane) { return !!X && (X.data.cold || []).includes(h) && ((X.data.heroes.find(x => x.id === h) || {}).routes || []).includes(lane); }
   function score(ix, st) {
     const { type, n, own, opp, used } = st, phase = phaseOf(type, n);
     const need = openLanes(ix, type === 'pick' ? own : opp), out = []; let z = 0;
@@ -193,8 +194,9 @@
       }
       /* 有指定分路：只留真的走過那一路的（至少一成場次），機率只在那一路裡比 */
       const only = st.lane, lh = ix.lane[h] || {}, share = only ? (lh[only] || 0) / (LANES.reduce((a, x) => a + (lh[x] || 0), 0) || 1) : 0;
-      if (only && share < 0.1) continue;
-      const f = only ? { f: share, lane: only } : fit(ix, h, need);
+      const route = only && share < 0.1 && coldRoute(h, only); // 冷門角比賽太少，改看分路表能不能走這一路
+      if (only && share < 0.1 && !route) continue;
+      const f = only ? { f: route ? 0.1 : share, lane: only } : fit(ix, h, need);
       /* 有可信來源的克制：對面已選的它剋得到就加分、會被剋就扣分 */
       if (type === 'pick' && X) for (const e of opp) { if (known(h, e, f.lane).length) v += Math.log(P.cGood); if (known(e, h, null, f.lane).length) v += Math.log(P.cBad); }
       if (type === 'pick' && X && P.cGone !== 1) v += Math.log(P.cGone) * threats(ix, h, st, f.lane).share;
@@ -343,7 +345,7 @@
     const list = [], c0 = soloOf(ix, h), cold = X.data.cold ? X.data.cold.includes(h) : c0.g < P.coldG, t0 = rawOf(c0); let up = 0, um = 0;
     for (const e of st.opp) {
       const c = rel(ix, 'foe', h + '+' + e); let q = soft(level(c), c), told = '';
-      const say = known(h, e, lane); if (say.length) { const t = cold && say.some(m => /★★★|超好打/.test(m.why_zh)) ? 2 : 1; if (q < t) { const no = q < 0 && rawOf(c).g >= P.sayG; q = no ? 0 : t; told = '（選手說的）'; } } // 冷門角：選手說非常好打的算兩分；實戰要 sayG 場以上都相反才推翻：場數少又是整隊輸贏，對線吃虧看不出來（使用者定的）
+      const say = known(h, e, lane); if (say.length) { const t = cold && say.some(m => /★★★|超好打|天剋|非常好打/.test(m.why_zh)) ? 2 : 1; if (q < t) { const no = q < 0 && rawOf(c).g >= P.sayG; q = no ? 0 : t; told = '（選手說的）'; } } // 冷門角：選手說非常好打的算兩分；實戰要 sayG 場以上都相反才推翻：場數少又是整隊輸贏，對線吃虧看不出來（使用者定的）
       if (known(e, h, null, lane).length) { if (q >= 0) { q = q > 0 && rawOf(c).g >= P.sayG ? 0 : -1; told = '（選手說的）'; } }
       if (q) list.push({ v: q > 1 ? q + P.foeBig : q, text: `${q > 0 ? (q > 1 ? '很好打' : '好打') : (q < -1 ? '很難打' : '難打')}${zh(e)}`, hero: e, more: told + recText(c), few: fewOf(c, told) }); if (q > 0) up++;
     }
@@ -352,15 +354,20 @@
       if (q) list.push({ v: q, text: `跟${zh(a)}${q > 1 ? '很搭' : q > 0 ? '搭' : q < -1 ? '很不搭' : '不搭'}`, hero: a, more: told + recText(c) + (d.base && q && !told ? `，照兩隻各自平常的勝率大約 ${d.base}%` : ''), few: fewOf(c, told) }); if (q > 0) um++;
     }
     /* 不搭的隊友全部加起來最多扣 badMate 分：有一兩個搭得起來、圍著他們打就好（使用者定的） */
-    if (P.badMate) { const bad = list.filter(x => x.v < 0 && st.own.includes(x.hero)).sort((x, y) => x.v - y.v); if (bad.length) { bad.slice(1).forEach(x => list.splice(list.indexOf(x), 1)); Object.assign(bad[0], { v: Math.max(bad[0].v, -P.badMate), text: `跟${bad.map(x => zh(x.hero)).join('、')}不搭`, also: bad.slice(1).map(x => x.hero), more: bad[0].more + bad.slice(1).map(x => `；跟${zh(x.hero)}${x.more}`).join('') }); } }
-    if (cold) list.push({ v: -1, text: '冷門角', more: '（場數太少，不看它的勝率；要很剋對面又很搭隊友才會排前面）', cold: 1 }); // 使用者定的：冷門角不因勝率扣分，但起步低一分
+    const good = list.reduce((x, y) => x + (st.opp.includes(y.hero) ? y.v : 0), 0);
+    if (P.mateFree && good >= P.mateFree) list.filter(x => x.v < 0 && st.own.includes(x.hero)).forEach(x => list.splice(list.indexOf(x), 1)); // 好打對面的，不因為隊友不搭就往後排（使用者定的）
+    else if (P.badMate) { const bad = list.filter(x => x.v < 0 && st.own.includes(x.hero)).sort((x, y) => x.v - y.v); if (bad.length) { bad.slice(1).forEach(x => list.splice(list.indexOf(x), 1)); Object.assign(bad[0], { v: Math.max(bad[0].v, -P.badMate), text: `跟${bad.map(x => zh(x.hero)).join('、')}不搭`, also: bad.slice(1).map(x => x.hero), more: bad[0].more + bad.slice(1).map(x => `；跟${zh(x.hero)}${x.more}`).join('') }); } }
+    /* 奇兵：冷門角剋到對面兩隻以上、自己沒有怕的；剋到三隻以上就算怕一隻也可以（使用者定的）。不用搭得到隊友。5648 場職業賽和高端場裡 59 場贏約七成，只剋一隻的只有 49%（tests/ambush_study.js） */
+    const hit = cold ? st.opp.filter(e => known(h, e, lane).length && list.some(x => x.hero === e && x.v > 0)) : [], afraid = list.filter(x => x.v < 0 && st.opp.includes(x.hero)).length, ambush = hit.length >= 2 && afraid <= (hit.length >= 3 ? 1 : 0);
+    if (ambush) list.push({ v: P.ambush, text: `奇兵：剋對面 ${hit.length} 隻`, more: `（冷門角，${hit.map(zh).join('、')}都怕它；平常很少人選，會玩再拿）`, cold: 1 });
+    else if (cold) list.push({ v: -1, text: '冷門角', more: '（場數太少，不看它的勝率；要很剋對面又很搭隊友才會排前面）', cold: 1 }); // 使用者定的：冷門角不因勝率扣分，但起步低一分
     else if (P.winPt) { const r = c0.g >= 8 ? c0.w / c0.g : 0.5; if (r >= 0.52 && t0.w > t0.g / 2) list.push({ v: 1, text: '勝率高', more: recText(c0) }); else if (r < 0.46 && t0.w < t0.g / 2) list.push({ v: -1, text: '勝率低', more: recText(c0) }); }
     /* 強度榜：至少兩個人排過，公認強的加一分、弱的扣一分，同分時也讓強的排前面 */
     const ts = (X.data.tiers || {})[h] || {}, tr = lane ? ts[lane] : Object.values(ts).sort((x, y) => x[0] - y[0])[0], tier = tr ? tr[0] : 1.5; if (tr && tr[1] >= 2 && (tier <= P.tierUp || tier >= P.tierDown)) list.push({ v: tier <= P.tierUp ? 1 : -1, text: tier <= P.tierUp ? '版本強' : '版本弱', more: `（${tr[1]} 位台服高端玩家的強度榜平均 T${Math.round(tier * 2) / 2}）` });
     /* 這一手職業隊和高端玩家最多人選的那隻＝泛用性高：沒看過的比賽裡，就算別的分數是負的也贏五成二到五成四 */
     if (P.topPt && st.top === h) list.push({ v: P.topPt, text: '這一手最多人選', more: '（看到類似的陣容時最常選的）' });
     const score = list.reduce((x, y) => x + y.v, 0), n = up + um, foe = list.reduce((x, y) => x + (st.opp.includes(y.hero) ? y.v : 0), 0);
-    return { score, foe, up, um, cold, tier, rate: cold ? 0.5 : (c0.w + P.lvK / 2) / (c0.g + P.lvK), points: list.sort((x, y) => y.v - x.v), grade: n && score >= P.g1 ? 1 : n && score >= P.g2 ? 2 : n && score >= P.g3 ? 3 : score >= 1 || (score === 0 && n) ? 4 : 0 };
+    return { score, foe, up, um, cold, ambush, tier, rate: cold ? 0.5 : (c0.w + P.lvK / 2) / (c0.g + P.lvK), points: list.sort((x, y) => y.v - x.v), grade: n && score >= P.g1 ? 1 : n && score >= P.g2 ? 2 : n && score >= P.g3 ? 3 : score >= 1 || (score === 0 && n) ? 4 : 0 };
   }
   /* 這隻最值得搭誰：同隊一起上場夠多、勝率又高，而且那隻現在還拿得到、走的是還空著的路 */
   function partner(h, lane, st, when) {
@@ -403,11 +410,11 @@
     const fits = (h, strict) => missing([...st.own, h], strict).length <= 4 - st.own.length;
     const pool = [all.filter(o => fits(o.hero, true)), all.filter(o => fits(o.hero, false)), all].find(l => l.length) || all;
     st.top = st.own.length + st.opp.length >= 3 && pool[0] ? pool[0].hero : '';
-    const weak = x => x.g.cold && !(x.g.up && x.g.um), late = x => +!!(first && !first.has(x.o.hero)), by = (x, y) => late(x) - late(y) || weak(x) - weak(y) || (x.g.grade || 9) - (y.g.grade || 9) || y.g.score - x.g.score || y.g.foe - x.g.foe || x.g.tier - y.g.tier || (P.winPt ? 0 : y.g.rate - x.g.rate) || x.k - y.k, main = pool.slice(0, 20).filter((o, k) => k < 6 || o.p >= 0.004), seen = new Set(main.map(o => o.hero));
+    const weak = x => x.g.cold && !x.g.ambush && !(x.g.up && x.g.um), late = x => +!!(first && !first.has(x.o.hero)), by = (x, y) => late(x) - late(y) || weak(x) - weak(y) || (x.g.grade || 9) - (y.g.grade || 9) || y.g.score - x.g.score || y.g.foe - x.g.foe || x.g.tier - y.g.tier || (P.winPt ? 0 : y.g.rate - x.g.rate) || x.k - y.k, main = pool.slice(0, 20).filter((o, k) => k < 6 || o.p >= 0.004), seen = new Set(main.map(o => o.hero));
     /* 平常不會上榜的角色：好打對面又搭我方、或好打對面兩隻以上，而且沒有被剋，才拿進來比，最多 extra 隻；冷門角只有一邊優點的一律排最後。
        被剋看的是算完的分數：選手說會被剋的一律擋，除非實戰場數夠多又都打贏 */
-    const more = st.own.length && st.opp.length ? pool.filter(o => !seen.has(o.hero) && o.lane && !st.used.has(o.hero)).map(o => ({ o, k: 99, g: gradeOf(o.hero, st, o.lane) })).filter(x => ((x.g.up && x.g.um) || ((x.g.up >= 2 || x.g.um >= 2) && !x.g.cold)) && x.g.grade && !x.g.points.some(q => q.v < 0 && st.opp.includes(q.hero))).sort(by).slice(0, P.extra) : [];
-    const all6 = [...main.map((o, k) => ({ o, k, g: gradeOf(o.hero, st, o.lane) })), ...more].sort(by), six = all6.slice(0, 6), t = st.top && all6.find(x => x.o.hero === st.top);
+    const more = st.own.length && st.opp.length ? pool.filter(o => !seen.has(o.hero) && o.lane && !st.used.has(o.hero)).map(o => ({ o, k: 99, g: gradeOf(o.hero, st, o.lane) })).filter(x => (x.g.ambush || (x.g.up && x.g.um) || ((x.g.up >= 2 || x.g.um >= 2) && !x.g.cold)) && x.g.grade && (x.g.ambush || !x.g.points.some(q => q.v < 0 && st.opp.includes(q.hero)))).sort(by).slice(0, P.extra) : [];
+    const all6 = [...main.map((o, k) => ({ o, k, g: gradeOf(o.hero, st, o.lane) })), ...more].sort(by).filter((x, i, L) => !x.g.ambush || L.findIndex(y => y.g.ambush) === i), six = all6.slice(0, 6), t = st.top && all6.find(x => x.o.hero === st.top);
     return t && !six.includes(t) ? [...six.slice(0, 5), t] : six; // 這一手最多人選的固定看得到，分數照算
   }
   function recommend({ format, picks, stepIndex, lane, mine, mySide }) {
@@ -441,7 +448,7 @@
   /* 五隻能不能排滿五路：回傳排不滿時缺的路（世界賽走過或分路表有寫的都算能走） */
   /* strict＝推薦用：只算常走的路（世界賽佔 15% 以上；沒出場的看分路表） */
   function missing(team, strict) {
-    const can = team.map(h => { const x = X.data.heroes.find(y => y.id === h), w = x.lanes || {}, t = LANES.reduce((a, l) => a + (w[l] || 0), 0); return LANES.filter(l => strict && t ? (w[l] || 0) / t >= 0.15 : w[l] || (x.routes || []).includes(l)); }), at = {};
+    const can = team.map(h => { const x = X.data.heroes.find(y => y.id === h), w = x.lanes || {}, t = LANES.reduce((a, l) => a + (w[l] || 0), 0); return LANES.filter(l => strict && t && !coldRoute(h, l) ? (w[l] || 0) / t >= 0.15 : w[l] || (x.routes || []).includes(l)); }), at = {};
     const seat = (i, seen) => can[i].some(l => { if (seen.has(l)) return false; seen.add(l); if (at[l] === undefined || seat(at[l], seen)) { at[l] = i; return true; } return false; });
     can.forEach((_, i) => seat(i, new Set())); return LANES.filter(l => at[l] === undefined);
   }
