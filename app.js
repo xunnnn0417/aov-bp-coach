@@ -315,7 +315,9 @@
     const rc = x.rec || { pg: 0, pw: 0, hg: 0, hw: 0 }, pro = proOnly || !useHigh(), n = rc.pg + (pro ? 0 : rc.hg), wn = rc.pw + (pro ? 0 : rc.hw), few = n > 0 && n < 10; // 預設職業賽＋高端場一起算
     const duo = c => pro ? (c.pg ? ` 職業賽 ${c.pw} 勝 ${c.pg - c.pw} 敗` : ' 職業賽沒一起上過') : ` ${c.wins} 勝 ${c.games - c.wins} 敗`;
     const pts = x.points || [], sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
-    const pct = x.chain || (s.side === state.mySide && s.type === 'pick') ? sign(x.score) : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
+    const score = x.chain || (s.side === state.mySide && s.type === 'pick'), banOf = TAB[pro ? 0 : 1].get(x.hero)?.banRate || 0;
+    const why = reasons.find(q => !/場裡被/.test(q.text)) || (s.type === 'ban' ? null : reasons[0]); // 禁了幾場已經寫在禁用率，不重複
+    const pct = s.type === 'ban' ? Math.round(banOf * 100) + '%' : x.chain || (s.side === state.mySide && s.type === 'pick') ? sign(x.score) : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
     const tags = (x.tags || []).slice().sort((a, b) => ICON[a.k].o - ICON[b.k].o).slice(0, 4);
     return el('li', { className: `rec${x.grade === null || x.grade === undefined || s.side !== state.mySide ? '' : ' g' + x.grade}${open ? ' open' : ''}${x.chain ? ' prism' : ''}` },
       x.chain && linkIcon(),
@@ -326,13 +328,13 @@
           el('span', { className: 'rec-name' }, el('b', {}, zh(x.hero)), LANE[x.lane] && el('i', {}, LANE[x.lane]), s.type === 'pick' && (window.DATA.skill || {})[x.hero] && el('i', { className: 'skill' }, '吃熟練度'),
             LOOK ? tags.map(t => badge(t.k, t.hero)) : x.highlight && el('mark', { className: x.highlight }, `${x.highlight === 'counter' ? '克制' : '搭'} ${x.highlightTargets.map(zh).join('、')}`),
             x.grade === 1 && !x.chain && (s.side === state.mySide ? el('mark', {}, '最推薦') : el('mark', { className: 'foe' }, '對面拿到會很強'))),
-          pts.length ? el('span', { className: 'why pts' }, pts.map(q => el('span', { className: q.v > 0 ? 'up' : 'down' }, el('b', {}, sign(q.v)), q.text))) : reasons[0] && el('span', { className: 'why' }, reasons[0].text),
+          pts.length ? el('span', { className: 'why pts' }, pts.map(q => el('span', { className: q.v > 0 ? 'up' : 'down' }, el('b', {}, sign(q.v)), q.text))) : why && el('span', { className: 'why' }, why.text),
           !LOOK && x.safe && el('span', { className: 'safe' }, '剋星不在了'),
           !LOOK && x.warn && el('span', { className: 'warn' }, x.warn)),
-        el('span', { className: 'rec-num' }, el('b', {}, pct),
+        el('span', { className: 'rec-num' }, el('span', { className: 'big' }, !score && el('i', {}, s.type === 'ban' ? '禁用率' : '會選的機率'), el('b', {}, pct)),
           el('small', {}, n ? `${pro ? '職業賽' : '總'}勝率 ${Math.round(wn / n * 100)}%` : pro ? '職業賽沒上過' : '沒有場數'), n > 0 && el('small', {}, `${wn} 勝 ${n - wn} 敗`), few && el('small', { className: 'few' }, '場數少')),
         x.combo && el('span', { className: 'combo' }, face(x.combo.hero), el('span', {}, x.combo.when === 'now' ? '這兩手一起拿' : '後面再補', el('b', {}, zh(x.combo.hero)), duo(x.combo)))),
-      btn({ className: 'rec-more', 'data-k': 'more' + x.hero, 'aria-expanded': String(open), 'aria-label': `${zh(x.hero)}的全部理由`, on: () => { openRec = open ? null : x.hero; render(); } }, open ? '收起' : '理由'),
+      btn({ className: 'rec-more', 'data-k': 'more' + x.hero, 'aria-expanded': String(open), 'aria-label': `${zh(x.hero)}的全部理由`, on: () => { openRec = open ? null : x.hero; render(); } }, el('span', { className: 'arrow', 'aria-hidden': 'true' })),
       open && el('ul', { className: 'reasons' }, pts.map(q => el('li', {}, el('span', { className: 'kind ' + (q.v > 0 ? 'up' : 'down') }, `${sign(q.v)} 分`), el('span', {}, q.text + q.more))), reasons.map(q => el('li', {}, el('span', { className: 'kind ' + q.kind }, KIND[q.kind] || '說明'),
         el('span', {}, q.text, /^https?:\/\//.test(q.url || '') && el('a', { href: q.url, target: '_blank', rel: 'noopener noreferrer' }, q.source ? `來源：${q.source}` : '看來源'), !q.url && q.source && el('small', {}, `來源：${q.source}`))))));
   }
