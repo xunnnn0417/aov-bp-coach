@@ -14,21 +14,10 @@
 <body class="bp">
 <p id="demo" class="demo" hidden></p>
 
-<main id="start" class="start" hidden>
-  <h1>傳說對決 BP 教練</h1>
-  <label class="check" id="rankedRow"><input type="checkbox" id="ranked"><span><b>排位賽模式</b>每人禁一隻、禁角沒有先後</span></label>
-  <label class="check" id="highRow" hidden><input type="checkbox" class="js-high"><span><b>參考高端玩家</b><span class="js-high-note"></span></span></label>
-  <p>這場你是哪一方？</p>
-  <div class="start-sides">
-    <button type="button" class="blue" data-side="blue">我是藍方</button>
-    <button type="button" class="red" data-side="red">我是紅方</button>
-  </div>
-  <a class="link" href="stats.html">數據表</a>
-</main>
-
-<main id="app" class="app" hidden>
+<main id="app" class="app">
   <header class="top">
     <h1>BP 教練</h1>
+    <label class="tick" title="遊戲裡週末開放的冠軍賽：先禁的那隊算藍方，對面先禁就按換邊"><input type="checkbox" id="champ">冠軍賽</label>
     <button type="button" id="sideBtn">換邊</button>
     <a class="link" href="stats.html">數據表</a>
     <button type="button" id="resetBtn">重來</button>
@@ -110,6 +99,7 @@
 <script src="data.js"></script>
 <script src="leagues.js"></script>
 <script src="high.js"></script>
+<script src="meta.js"></script>
 <script src="engine.js"></script>
 <script src="voice.js"></script>
 <script src="zhuyin.js"></script>

@@ -39,11 +39,11 @@
   // 照順序的賽制：長度就是輪到第幾手。排位賽：前 freeBans 格是沒有先後的禁角，banDone 之後才照順序選。
   const free = f => FORMATS[f].freeBans || 0;
   const blank = f => ({ format: f, picks: Array(free(f)).fill(null), banDone: false });
-  let state = { ...blank(Object.keys(FORMATS)[0]), mySide: null, banSide: 'blue' };
-  let history = [], voiceUsed = false, lane = '', high = true;
+  let state = { ...blank(Object.keys(FORMATS)[0]), mySide: 'blue', banSide: 'blue' }; // 一進來就是藍方，要換按「換邊」
+  let history = [], voiceUsed = false, lane = '', high = true, proOnly = false; // proOnly＝戰績只顯示職業賽（推薦的算法不變）
   let edit = null, openRec = null, showBans = false;
 
-  const valid = s => !!s && !!FORMATS[s.format] && (s.mySide === null || !!SIDE[s.mySide]) && !!SIDE[s.banSide] && typeof s.banDone === 'boolean' &&
+  const valid = s => !!s && !!FORMATS[s.format] && !!SIDE[s.mySide] && !!SIDE[s.banSide] && typeof s.banDone === 'boolean' &&
     (s.skip === undefined || (Array.isArray(s.skip) && s.skip.every(Number.isInteger))) && Array.isArray(s.picks) && s.picks.length <= FORMATS[s.format].steps.length && s.picks.every(p => p === null || HERO.has(p)) &&
     (!free(s.format) || (s.banDone ? s.picks.length >= free(s.format) : s.picks.length === free(s.format)));
   try {
@@ -54,12 +54,12 @@
       history = Array.isArray(old.history) ? old.history.filter(valid) : [];
       if (LANE[old.lane]) lane = old.lane;
     }
-    voiceUsed = !!old?.voiceUsed; high = old?.high !== false;
+    voiceUsed = !!old?.voiceUsed; high = old?.high !== false; proOnly = !!old?.proOnly;
   } catch (e) { /* 存檔壞了就從頭開始 */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ state, history, voiceUsed, lane, high })); } catch (e) { /* 無痕模式可能不給存 */ } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ state, history, voiceUsed, lane, high, proOnly })); } catch (e) { /* 無痕模式可能不給存 */ } };
 
   const HIGH = window.DATA?.high?.drafts?.length || 0;
-  const canHigh = () => HIGH > 0 && state.format === 'ranked', useHigh = () => canHigh() && high;
+  const canHigh = () => HIGH > 0 && (state.format === 'ranked' || state.format === 'champ'), useHigh = () => canHigh() && high;
   const steps = () => FORMATS[state.format].steps;
   const freeN = () => free(state.format);
   const banning = () => freeN() > 0 && !state.banDone;
@@ -86,25 +86,24 @@
     edit = null; openRec = null; showBans = false; closeAsk();
     save(); render(); toast('退回上一步了');
   }
-  /* 重來＝下一場：清空並回到選藍紅方的主畫面 */
+  /* 重來＝下一場：清空，回到一開始的藍方 */
   function reset() {
     closeAsk();
-    if (untouched() && !state.mySide) return toast('已經是空的了');
+    if (untouched() && state.mySide === 'blue') return toast('已經是空的了');
     lane = ''; clearSearch(); openKb(false);
-    change({ ...blank(state.format), skip: [], banSide: 'blue', mySide: null });
-    $('flow').scrollTop = 0; scrollTo(0, 0); toast('已經清空，選你是哪一方', true);
+    change({ ...blank(state.format), skip: [], banSide: 'blue', mySide: 'blue' });
+    $('flow').scrollTop = 0; scrollTo(0, 0); toast('已經清空，你是藍方', true);
   }
   function setSide(side) {
     if (state.mySide === side) return toast(`你是${SIDE[side]}`);
-    const first = !state.mySide; if (first) { history = []; hideToast(); } // 新的一場，上一步不要退回上一場
-    change({ mySide: side }, first);
-    if (!first) toast(`換成：我是${SIDE[side]}`, true);
+    change({ mySide: side });
+    toast(`換成：我是${SIDE[side]}`, true);
   }
   function setFormat(f) {
     if (!FORMATS[f] || f === state.format) return;
     const had = !untouched();
-    closeAsk(); change({ ...blank(f), skip: [], banSide: state.mySide || 'blue' }, !state.mySide);
-    if (state.mySide) toast(had ? '賽制換了，禁選已清空' : '賽制換了', true);
+    closeAsk(); change({ ...blank(f), skip: [], banSide: state.mySide });
+    toast(had ? '賽制換了，禁選已清空' : '賽制換了', true);
   }
   function bansDone() {
     if (!banning()) return toast('現在不是禁角階段');
@@ -184,15 +183,12 @@
   /* ---------- 畫面 ---------- */
   function render() {
     const focus = document.activeElement?.dataset?.k;
-    $('start').hidden = !!state.mySide; $('app').hidden = !state.mySide;
-    $('rankedRow').hidden = !FORMATS.ranked; $('ranked').checked = state.format === 'ranked';
-    // 高端玩家的資料是排位賽，只在排位賽模式用
-    $('highRow').hidden = $('highRow2').hidden = !canHigh(); Engine.useHigh(useHigh());
+    $('champ').checked = state.format === 'champ';
+    // 高端玩家的資料是排位賽，在排位賽和冠軍賽用
+    $('highRow2').hidden = !canHigh(); Engine.useHigh(useHigh());
     for (const c of all('.js-high')) c.checked = high;
-    if (state.mySide) {
-      for (const b of all('.js-undo')) b.disabled = !history.length;
-      renderBoard(); renderTurn(); renderRecs(); renderGrid();
-    }
+    for (const b of all('.js-undo')) b.disabled = !history.length;
+    renderBoard(); renderTurn(); renderRecs(); renderGrid();
     if (focus) document.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   }
 
@@ -285,7 +281,7 @@
     box.className = `recs ${s.side} ${mine ? 'mine' : 'theirs'}`;
     box.replaceChildren(
       chain ? el('ol', { className: 'chain-box' }, recRow({ ...chain, top: items.every(x => (x.score || 0) <= chain.score) }, s, !mineNow)) : '',
-      el('div', { className: 'recs-head' }, el('h2', {}, title), btn({ className: 'help', on: openSettings }, '顏色說明'), items.length > 0 && el('span', {}, mine && s.type === 'pick' ? '加減分' : '出現機率')),
+      el('div', { className: 'recs-head' }, el('h2', {}, title), btn({ className: 'help', on: openSettings }, '顏色說明'), useHigh() && el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: proOnly, 'data-k': 'proOnly', onchange: e => { proOnly = e.target.checked; save(); render(); } }), '只看職業賽')),
       r?.basis ? el('p', { className: 'basis' }, basisText(r.basis)) : '',
       r?.laneTaken ? el('p', { className: 'basis' }, `${mine ? '我方' : '對面'}看起來已經有人走${LANE[lane]}了`) : '',
       items.length ? el('ol', {}, items.map(x => recRow(x, s))) : el('p', { className: 'none' }, lane ? `${LANE[lane]}沒有其他建議，換一路或從全部角色選` : '這一手算不出建議，直接從全部角色選'),
@@ -320,25 +316,26 @@
   /* prep＝現在輪到對面，只給我先準備，點了不會填進對面 */
   function recRow(x, s, prep) {
     const open = openRec === x.hero, reasons = x.reasons || [];
-    const rc = x.rec || { pg: 0, pw: 0, hg: 0, hw: 0 }, pro = rc.pg >= 5 || rc.pg >= rc.hg, n = pro ? rc.pg : rc.hg, wn = pro ? rc.pw : rc.hw, few = n > 0 && n < 5; // 職業賽不到 5 場就改寫高端場戰績
+    const rc = x.rec || { pg: 0, pw: 0, hg: 0, hw: 0 }, pro = proOnly || !useHigh(), n = rc.pg + (pro ? 0 : rc.hg), wn = rc.pw + (pro ? 0 : rc.hw), few = n > 0 && n < 10; // 預設職業賽＋高端場一起算
+    const duo = c => pro ? (c.pg ? ` 職業賽 ${c.pw} 勝 ${c.pg - c.pw} 敗` : ' 職業賽沒一起上過') : ` ${c.wins} 勝 ${c.games - c.wins} 敗`;
     const pts = x.points || [], sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
     const pct = x.chain || (s.side === state.mySide && s.type === 'pick') ? sign(x.score) : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
     const tags = (x.tags || []).slice().sort((a, b) => ICON[a.k].o - ICON[b.k].o).slice(0, 4);
     return el('li', { className: `rec${x.grade === null || x.grade === undefined || s.side !== state.mySide ? '' : ' g' + x.grade}${open ? ' open' : ''}${x.chain ? ' prism' : ''}` },
       x.chain && linkIcon(),
       btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: prep ? '還沒輪到你，先準備' : `填進${s.type === 'ban' && freeN() ? '禁角' : label(s)}`, on: () => prep ? toast(`還沒輪到你，下一手先準備${zh(x.hero)}`) : tap(x.hero) },
-        x.chain && el('span', { className: 'chain-t' }, prep ? '下一手先準備' : x.top ? '連鎖：現在就選' : '連鎖：可以接著選', el('b', {}, `跟${zh(x.chain.hero)}一起 ${x.chain.wins} 勝 ${x.chain.games - x.chain.wins} 敗`)),
+        x.chain && el('span', { className: 'chain-t' }, prep ? '下一手先準備' : x.top ? '連鎖：現在就選' : '連鎖：可以接著選', el('b', {}, `跟${zh(x.chain.hero)}一起${duo(x.chain)}`)),
         face(x.hero),
         el('span', { className: 'rec-mid' },
-          el('span', { className: 'rec-name' }, el('b', {}, zh(x.hero)), LANE[x.lane] && el('i', {}, LANE[x.lane]),
+          el('span', { className: 'rec-name' }, el('b', {}, zh(x.hero)), LANE[x.lane] && el('i', {}, LANE[x.lane]), s.type === 'pick' && (window.DATA.skill || {})[x.hero] && el('i', { className: 'skill' }, '吃熟練度'),
             LOOK ? tags.map(t => badge(t.k, t.hero)) : x.highlight && el('mark', { className: x.highlight }, `${x.highlight === 'counter' ? '克制' : '搭'} ${x.highlightTargets.map(zh).join('、')}`),
             x.grade === 1 && !x.chain && (s.side === state.mySide ? el('mark', {}, '最推薦') : el('mark', { className: 'foe' }, '對面拿到會很強'))),
           pts.length ? el('span', { className: 'why pts' }, pts.map(q => el('span', { className: q.v > 0 ? 'up' : 'down' }, el('b', {}, sign(q.v)), q.text))) : reasons[0] && el('span', { className: 'why' }, reasons[0].text),
           !LOOK && x.safe && el('span', { className: 'safe' }, '剋星不在了'),
           !LOOK && x.warn && el('span', { className: 'warn' }, x.warn)),
         el('span', { className: 'rec-num' }, el('b', {}, pct),
-          el('small', {}, n ? `${pro ? '職業賽' : '高端場'} ${wn} 勝 ${n - wn} 敗` : '沒有場數'), few && el('small', { className: 'few' }, '場數少')),
-        x.combo && el('span', { className: 'combo' }, face(x.combo.hero), el('span', {}, x.combo.when === 'now' ? '這兩手一起拿' : '後面再補', el('b', {}, zh(x.combo.hero)), ` ${x.combo.wins} 勝 ${x.combo.games - x.combo.wins} 敗`))),
+          el('small', {}, n ? `${pro ? '職業賽' : '總'}勝率 ${Math.round(wn / n * 100)}%` : pro ? '職業賽沒上過' : '沒有場數'), n > 0 && el('small', {}, `${wn} 勝 ${n - wn} 敗`), few && el('small', { className: 'few' }, '場數少')),
+        x.combo && el('span', { className: 'combo' }, face(x.combo.hero), el('span', {}, x.combo.when === 'now' ? '這兩手一起拿' : '後面再補', el('b', {}, zh(x.combo.hero)), duo(x.combo)))),
       btn({ className: 'rec-more', 'data-k': 'more' + x.hero, 'aria-expanded': String(open), 'aria-label': `${zh(x.hero)}的全部理由`, on: () => { openRec = open ? null : x.hero; render(); } }, open ? '收起' : '理由'),
       open && el('ul', { className: 'reasons' }, pts.map(q => el('li', {}, el('span', { className: 'kind ' + (q.v > 0 ? 'up' : 'down') }, `${sign(q.v)} 分`), el('span', {}, q.text + q.more))), reasons.map(q => el('li', {}, el('span', { className: 'kind ' + q.kind }, KIND[q.kind] || '說明'),
         el('span', {}, q.text, /^https?:\/\//.test(q.url || '') && el('a', { href: q.url, target: '_blank', rel: 'noopener noreferrer' }, q.source ? `來源：${q.source}` : '看來源'), !q.url && q.source && el('small', {}, `來源：${q.source}`))))));
@@ -523,14 +520,13 @@
   say(voice ? idleHint() : '這個瀏覽器不能用語音，請用 Chrome 或 Edge 開');
 
   /* ---------- 按鈕 ---------- */
-  for (const b of all('button[data-side]')) b.addEventListener('click', () => setSide(b.dataset.side));
   $('findBtn').addEventListener('click', () => openKb(true));
   for (const b of all('.js-undo')) b.addEventListener('click', undo);
-  $('ranked').addEventListener('change', e => setFormat(e.target.checked ? 'ranked' : 'pro'));
   const LG = DATA.leagues ? DATA.leagues.games.length : 0;
-  const HP = HIGH ? DATA.high.players.slice().sort((a, b) => b.games - a.games).map(p => p.name) : []; // 首頁只寫三位，設定裡列全部
-  for (const n of all('.js-high-note')) n.textContent = HIGH ? (n.closest('#settings') ? `${HP.join('、')}，近兩個月的高段位排位 ${HIGH} 場` : `${HP.slice(0, 3).join('、')}等 ${HP.length} 位近兩個月的高段位排位 ${HIGH} 場`) : '';
+  const HP = HIGH ? DATA.high.players.slice().sort((a, b) => b.games - a.games).map(p => p.name) : [];
+  for (const n of all('.js-high-note')) n.textContent = HIGH ? `${HP.join('、')}，近兩個月的高段位排位 ${HIGH} 場` : '';
   for (const c of all('.js-high')) c.addEventListener('change', e => { high = e.target.checked; save(); render(); });
+  $('champ').addEventListener('change', e => setFormat(e.target.checked ? 'champ' : 'ranked'));
   $('sideBtn').addEventListener('click', () => setSide(other(state.mySide)));
   $('resetBtn').addEventListener('click', () => reset());
   $('toast').lastElementChild.addEventListener('click', undo);
@@ -538,7 +534,7 @@
   $('legend').replaceChildren(...Object.keys(ICON).map(k => el('li', {}, badge(k), ICON[k].all)));
   function openSettings() {
     $('formats').replaceChildren(...Object.entries(FORMATS).map(([k, f]) => el('label', {}, el('input', { type: 'radio', name: 'format', value: k, checked: k === state.format }), el('span', {}, f.label))));
-    $('meta').textContent = [meta.event, meta.games ? `${meta.games} 場` : '', LG && `台灣 GCS、泰國 RPL、越南 AOG 最近一季和世界賽外卡 ${LG} 場`, meta.updated && `更新：${meta.updated}`, meta.note].filter(Boolean).join('　') || '沒有資料說明';
+    $('meta').textContent = [meta.event, meta.games ? `${meta.games} 場` : '', LG && `半年內的${DATA.leagues.names.join('、')} ${LG} 場`, DATA.changes && `角色改動算到 ${DATA.changes.now}`, meta.updated && `更新：${meta.updated}`, meta.note].filter(Boolean).join('　') || '沒有資料說明';
     $('settings').showModal();
   }
   $('setBtn').addEventListener('click', openSettings);
