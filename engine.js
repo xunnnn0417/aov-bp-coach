@@ -399,7 +399,7 @@
     const more = st.own.length && st.opp.length ? pool.filter(o => !seen.has(o.hero) && o.lane && !st.used.has(o.hero)).map(o => ({ o, k: 99, g: gradeOf(o.hero, st, o.lane) })).filter(x => x.g.up && x.g.um && x.g.grade && !st.opp.some(e => known(e, x.o.hero, null, x.o.lane).length)).sort(by).slice(0, P.extra) : [];
     return [...main.map((o, k) => ({ o, k, g: gradeOf(o.hero, st, o.lane) })), ...more].sort(by).slice(0, 6);
   }
-  function recommend({ format, picks, stepIndex, lane, mine, mySide, rate }) {
+  function recommend({ format, picks, stepIndex, lane, mine, mySide }) {
     format = FORMATS[format] ? format : 'ranked'; const steps = FORMATS[format].steps, i = stepIndex === undefined ? stateAt(format, picks) : stepIndex;
     if (i >= steps.length) return { done: true, summary: summary(format, picks), win: winRate(format, picks) };
     const s = steps[i], own = [], opp = [], used = new Set(picks.filter((h, k) => h && k !== i)); let n = 0;
@@ -408,7 +408,6 @@
     if (steps !== FORMATS.pro.steps && s.type === 'ban') n = Math.min(n, 3);
     const free = !!FORMATS[format].freeBans && s.type === 'ban'; if (free) n = 0;
     const st = { type: s.type, side: s.side, n, own, opp, used, free, lane: LANES.includes(lane) ? lane : '' }, all = score(X.ix, st);
-    if (free && rate) all.sort((x, y) => rate(y.hero) - rate(x.hero)); // 排位賽十隻一起禁，沒有「這一手」，純照禁用率
     let top = all.slice(0, 6);
     /* 有來源的克制關係，就算機率沒進前六也換掉第六名，讓它看得到 */
     if (s.type === 'pick') {

@@ -249,29 +249,24 @@
     while (same(a - 1)) a--; while (same(b + 1)) b++;
     box.replaceChildren(el('div', { className: 'turn-text', role: 'status' },
       el('small', {}, `第 ${i + 1 - freeN()}／${steps().length - freeN()} 手` + (b > a ? `，連${TYPE[s.type]} ${i - a + 1}／${b - a + 1}` : '')),
-      el('strong', {}, '輪到', el('em', {}, SIDE[s.side] + (s.side === state.mySide ? '（我）' : '（對面）')), s.type === 'ban' ? '禁角' : '選角')));
+      el('strong', {}, '輪到', el('em', {}, SIDE[s.side] + (s.side === state.mySide ? '（我）' : '（對面）')), s.type === 'ban' ? '禁角' : '選角')),
+      ...(s.type === 'ban' ? [btn({ className: 'go', on: () => { closeAsk(); put(null, target()); toast(`${SIDE[s.side]}這手沒禁`, true); } }, '這手沒禁')] : []));
   }
 
   const recIndex = () => target();
-  /* 禁角不分邊，建議一律用「我方要禁誰」來算：已禁的先排到其他格，空出我方的一格 */
-  function poolAsMine(i) {
-    const picks = state.picks.slice(), done = picks.slice(0, freeN()).filter((h, k) => h && k !== i), slots = steps().map((s, k) => k).filter(k => k < freeN());
-    slots.sort((a, b) => (steps()[a].side === state.mySide) - (steps()[b].side === state.mySide) || a - b).forEach((k, n) => { picks[k] = done[n] || null; });
-    return { picks, stepIndex: slots[slots.length - 1] };
-  }
   function recommend(i) {
-    const free = i < freeN(), at = free ? poolAsMine(i) : { picks: state.picks.slice(), stepIndex: i };
-    try { return Engine.recommend({ format: state.format, ...at, mySide: state.mySide, lane, rate: BANS[+(useHigh() && !proOnly)], mine: free || steps()[i]?.side === state.mySide }); }
+    try { return Engine.recommend({ format: state.format, picks: state.picks.slice(), stepIndex: i, mySide: state.mySide, lane, mine: steps()[i]?.side === state.mySide }); }
     catch (e) { console.error(e); return null; }
   }
 
   let recIds = new Set();
   function renderRecs() {
-    const box = $('recs'), i = recIndex(), s = i < freeN() ? { type: 'ban', side: state.mySide } : steps()[i], r = recommend(i);
-    $('app').classList.toggle('is-done', !s);
+    const box = $('recs'), i = recIndex(), s = steps()[i], ban = s?.type === 'ban', r = ban ? null : recommend(i);
+    $('app').classList.toggle('is-done', !s); $('app').classList.toggle('no-recs', ban);
+    if (ban) { recIds = new Set(); box.className = 'recs'; return box.replaceChildren(); } // 禁角時不跳建議，直接從照禁用率排的角色點；輪到選角才跳
     if (!s) { box.className = 'recs'; return box.replaceChildren(...summary(r)); }
     const mine = s.side === state.mySide;
-    const title = mine ? (s.type === 'ban' ? '建議你禁' : '建議你選') : (s.type === 'ban' ? '對面可能會禁' : '對面可能會選');
+    const title = mine ? '建議你選' : '對面可能會選';
     const items = (r?.items || []).filter(x => HERO.has(x.hero) && !state.picks.includes(x.hero));
     const chain = edit === null && r?.chain && HERO.has(r.chain.hero) ? r.chain : null, mineNow = mine && s.type === 'pick';
     recIds = new Set(items.map(x => x.hero)); if (chain && mineNow) recIds.add(chain.hero);
@@ -280,9 +275,7 @@
       chain ? el('ol', { className: 'chain-box' }, recRow({ ...chain, top: items.every(x => (x.score || 0) <= chain.score) }, s, !mineNow)) : '',
       el('div', { className: 'recs-head' }, el('h2', {}, title), useHigh() && el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: proOnly, 'data-k': 'proOnly', onchange: e => { proOnly = e.target.checked; save(); render(); } }), '只看職業賽')),
       r?.laneTaken ? el('p', { className: 'basis' }, `${mine ? '我方' : '對面'}看起來已經有人走${LANE[lane]}了`) : '',
-      items.length ? el('ol', {}, items.map(x => recRow(x, s))) : el('p', { className: 'none' }, lane ? `${LANE[lane]}沒有其他建議，換一路或從全部角色選` : '這一手算不出建議，直接從全部角色選'),
-      s.type === 'ban' && edit === null && !banning() ? el('div', { className: 'recs-end' },
-        btn({ on: () => { closeAsk(); put(null, target()); toast(`${SIDE[s.side]}這手沒禁`, true); } }, '這手沒禁')) : '');
+      items.length ? el('ol', {}, items.map(x => recRow(x, s))) : el('p', { className: 'none' }, lane ? `${LANE[lane]}沒有其他建議，換一路或從全部角色選` : '這一手算不出建議，直接從全部角色選'));
   }
 
   const KIND = { data: '數據', counter: '克制', synergy: '搭配', caster: '選手', infer: '推測', high: '高端' };
@@ -314,14 +307,13 @@
     const rc = x.rec || { pg: 0, pw: 0, hg: 0, hw: 0 }, pro = proOnly || !useHigh(), n = rc.pg + (pro ? 0 : rc.hg), wn = rc.pw + (pro ? 0 : rc.hw), few = n > 0 && n < 10; // 預設職業賽＋高端場一起算
     const duo = c => pro ? (c.pg ? ` 職業賽 ${c.pw} 勝 ${c.pg - c.pw} 敗` : ' 職業賽沒一起上過') : ` ${c.wins} 勝 ${c.games - c.wins} 敗`;
     const pts = x.points || [], sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
-    const score = x.chain || (s.side === state.mySide && s.type === 'pick'), banOf = TAB[pro ? 0 : 1].get(x.hero)?.banRate || 0;
-    const why = reasons.find(q => !/場裡被/.test(q.text)) || (s.type === 'ban' ? null : reasons[0]); // 禁了幾場已經寫在禁用率，不重複
-    const flat = !x.chain && s.type === 'ban' && target() < freeN(); // 一起禁的寫禁用率；輪流禁的寫這一手的機率，跟排序一致
-    const pct = flat ? Math.round(banOf * 100) + '%' : x.chain || (s.side === state.mySide && s.type === 'pick') ? sign(x.score) : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
+    const score = x.chain || s.side === state.mySide;
+    const why = reasons[0];
+    const pct = score ? sign(x.score) : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
     const tags = (x.tags || []).slice().sort((a, b) => ICON[a.k].o - ICON[b.k].o).slice(0, 4);
     return el('li', { className: `rec${x.grade === null || x.grade === undefined || s.side !== state.mySide ? '' : ' g' + x.grade}${open ? ' open' : ''}${x.chain ? ' prism' : ''}` },
       x.chain && linkIcon(),
-      btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: prep ? '還沒輪到你，先準備' : `填進${s.type === 'ban' && freeN() ? '禁角' : label(s)}`, on: () => prep ? toast(`還沒輪到你，下一手先準備${zh(x.hero)}`) : tap(x.hero) },
+      btn({ className: 'rec-main', 'data-k': 'rec' + x.hero, title: prep ? '還沒輪到你，先準備' : `填進${label(s)}`, on: () => prep ? toast(`還沒輪到你，下一手先準備${zh(x.hero)}`) : tap(x.hero) },
         x.chain && el('span', { className: 'chain-t' }, prep ? '下一手先準備' : x.top ? '連鎖：現在就選' : '連鎖：可以接著選', el('b', {}, `跟${zh(x.chain.hero)}一起${duo(x.chain)}`)),
         face(x.hero),
         el('span', { className: 'rec-mid' },
@@ -331,7 +323,7 @@
           pts.length ? el('span', { className: 'why pts' }, pts.map(q => el('span', { className: q.v > 0 ? 'up' : 'down' }, el('b', {}, sign(q.v)), q.text))) : why && el('span', { className: 'why' }, why.text),
           !LOOK && x.safe && el('span', { className: 'safe' }, '剋星不在了'),
           !LOOK && x.warn && el('span', { className: 'warn' }, x.warn)),
-        el('span', { className: 'rec-num' }, el('span', { className: 'big' }, !score && el('i', {}, flat ? '禁用率' : s.type === 'ban' ? '這手會禁的機率' : '會選的機率'), el('b', {}, pct)),
+        el('span', { className: 'rec-num' }, el('span', { className: 'big' }, !score && el('i', {}, '會選的機率'), el('b', {}, pct)),
           el('small', {}, n ? `${pro ? '職業賽' : '總'}勝率 ${Math.round(wn / n * 100)}%` : pro ? '職業賽沒上過' : '沒有場數'), n > 0 && el('small', {}, `${wn} 勝 ${n - wn} 敗`), few && el('small', { className: 'few' }, '場數少')),
         x.combo && el('span', { className: 'combo' }, face(x.combo.hero), el('span', {}, x.combo.when === 'now' ? '這兩手一起拿' : '後面再補', el('b', {}, zh(x.combo.hero)), duo(x.combo)))),
       btn({ className: 'rec-more', 'data-k': 'more' + x.hero, 'aria-expanded': String(open), 'aria-label': `${zh(x.hero)}的全部理由`, on: () => { openRec = open ? null : x.hero; render(); } }, el('span', { className: 'arrow', 'aria-hidden': 'true' })),
@@ -371,14 +363,14 @@
     if (q) {
       return [['', lookup(q).map(x => HERO.get(x.id))]];
     }
-    const sorted = heroes.slice().sort(byUse);
-    if (lane) return [[LANE[lane], sorted.filter(h => mainLane(h) === lane)], ['偶爾也走這路', sorted.filter(h => mainLane(h) !== lane && laneCount(h, lane)).sort((a, b) => laneCount(b, lane) - laneCount(a, lane))], ['其他選角（職業賽沒走過這路）', sorted.filter(h => !laneCount(h, lane) && goes(h, lane))]];
+    const ban = steps()[target()]?.type === 'ban', sorted = ban ? byBan() : heroes.slice().sort(byUse);
+    if (lane) return [[LANE[lane], sorted.filter(h => mainLane(h) === lane)], ['偶爾也走這路', sorted.filter(h => mainLane(h) !== lane && laneCount(h, lane))[ban ? 'slice' : 'sort'](ban ? 0 : (a, b) => laneCount(b, lane) - laneCount(a, lane))], ['其他選角（職業賽沒走過這路）', sorted.filter(h => !laneCount(h, lane) && goes(h, lane))]];
     // 「全部」不分路，純照禁用率由高到低；一樣高的看出場次數
     return [[`照禁用率排（職業賽${useHigh() ? '＋高端玩家排位' : ''}）`, byBan()]];
   }
   let shownKey = null, shown = [];
   function renderGrid() {
-    const q = $('q').value.trim(), s = steps()[target()], key = lane + '|' + q + '|' + useHigh();
+    const q = $('q').value.trim(), s = steps()[target()], key = lane + '|' + q + '|' + useHigh() + '|' + (s?.type === 'ban');
     $('grid').classList.toggle('searching', !!q);
     for (const b of $('lanes').children) b.setAttribute('aria-pressed', String(b.dataset.lane === lane));
     if (key !== shownKey) {
