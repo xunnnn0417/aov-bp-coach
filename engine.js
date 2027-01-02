@@ -15,11 +15,11 @@
   const five = s => Array.from({ length: 5 }, () => S(s, 'ban'));
   const FORMATS = {
     /* 排位賽：前 10 格是兩邊同時禁，沒有先後；第 11 格起照順序選 */
-    ranked: { label: '排位賽（每人禁一隻，禁角沒有先後）', freeBans: 10, steps: [...five(b), ...five(r), ...pickSteps(0, 7)] },
-    pro: { label: '世界賽順序（禁 2 選 3，再禁 2 選 2）', steps: [S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), ...pickSteps(0, 4), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), ...pickSteps(4, 7)] },
+    ranked: { name: '排位賽', label: '排位賽（每人禁一隻，禁角沒有先後）', freeBans: 10, steps: [...five(b), ...five(r), ...pickSteps(0, 7)] },
+    pro: { name: '世界賽順序', label: '世界賽順序（禁 2 選 3，再禁 2 選 2）', steps: [S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), ...pickSteps(0, 4), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), ...pickSteps(4, 7)] },
     /* 遊戲裡偶爾週末開放的冠軍賽：2026-09 台服實際畫面：一邊一隻輪流禁，順序跟職業賽一樣 */
-    champ: { label: '冠軍賽（先禁的那隊算藍方；各禁 2 選 3，再各禁 2 選 2）', steps: null },
-    banfirst: { label: '先禁完再選', steps: [S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), ...pickSteps(0, 7)] }
+    champ: { name: '冠軍賽', label: '冠軍賽（先禁的那隊算藍方；各禁 2 選 3，再各禁 2 選 2）', steps: null },
+    banfirst: { name: '先禁再選', label: '先禁完再選', steps: [S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), S(b, 'ban'), S(r, 'ban'), ...pickSteps(0, 7)] }
   };
   FORMATS.champ.steps = FORMATS.pro.steps;
   const other = s => (s === 'blue' ? 'red' : 'blue');
@@ -59,7 +59,7 @@
   function kept(data, h, date) { const k = h + date; if (!KEEP.has(k)) KEEP.set(k, ((data.changes && data.changes.heroes[h]) || []).reduce((v, [d, f]) => (d > date ? v * f : v), 1)); return KEEP.get(k); }
   /* 同隊、對打的勝敗。g、w 是打過折、拿來算分的；rg、rw 是實際場數，顯示用。v(角色, 隊)＝這一場這隻另外打幾折，bias(隊)＝這一隊本來就比較會贏多少 */
   function tally(data, games, v, bias) {
-    const o = { h: {}, duo: {}, foe: {} }, add = (c, k, w, x, b) => { const r = c[k] || (c[k] = { g: 0, w: 0, rg: 0, rw: 0 }); r.g += x; r.w += (w - b) * x; r.rg++; r.rw += w; };
+    const o = { h: {}, duo: {}, foe: {} }, add = (c, k, w, x, b) => { const r = x > 0 && (c[k] || (c[k] = { g: 0, w: 0, rg: 0, rw: 0 })); if (x <= 0) return; r.g += x; r.w += (w - b) * x; r.rg++; r.rw += w; };
     for (const d of games) { const date = iso(d.date), f = fresh(data, date), q = s => d.t[s].map(h => f * kept(data, h, date) * (v ? v(d, h, s) : 1)), vs = { blue: q('blue'), red: q('red') };
       for (const s of ['blue', 'red']) { const w = d.winner === s ? 1 : 0, b = bias ? bias(d, s) : 0, e = other(s);
         d.t[s].forEach((x, i) => { add(o.h, x, w, vs[s][i], b); d.t[s].forEach((y, j) => { if (j !== i) add(o.duo, x + '+' + y, w, Math.min(vs[s][i], vs[s][j]), b); }); d.t[e].forEach((y, j) => add(o.foe, x + '+' + y, w, Math.min(vs[s][i], vs[e][j]), b)); }); } }

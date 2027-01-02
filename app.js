@@ -22,16 +22,14 @@
   const both = () => state.mySide === 'red' ? ['red', 'blue'] : ['blue', 'red']; // 我方永遠在左邊（手機在上面）
   const zh = id => HERO.get(id)?.zh || id;
 
-  /* 這屆出場次數＝上場＋被禁；主要路線＝最常走的那一路 */
-  const laneCount = (h, l) => h?.lanes?.[l] || 0;
-  const USES = new Map(heroes.map(h => [h.id, LANES.reduce((a, [l]) => a + laneCount(h, l), 0)]));
-  for (const d of DATA.drafts || []) for (const e of d.seq || []) if (e.type === 'ban' && USES.has(e.hero)) USES.set(e.hero, USES.get(e.hero) + 1);
+  /* 職業賽（世界賽＋各國聯賽）和高端玩家的上場、被禁場次，跟數據表同一份 */
+  const TAB = [true, false].map(pro => new Map(Stats.of(pro).table().map(r => [r.hero, r]))); // 0＝只有職業賽，1＝加高端玩家
+  const laneCount = (h, l) => TAB[0].get(h?.id)?.lanes[l] || 0;
+  const USES = new Map(heroes.map(h => { const r = TAB[0].get(h.id); return [h.id, r ? r.pick + r.ban : 0]; }));
   const goes = (h, l) => laneCount(h, l) > 0 || !!h.routes?.includes(l);
   const mainLane = h => LANES.map(x => x[0]).reduce((a, b) => laneCount(h, b) > laneCount(h, a) ? b : a, '');
   const byUse = (a, b) => USES.get(b.id) - USES.get(a.id);
-  /* 禁用率＝被禁幾場／總場數；有勾高端玩家就把他們的排位一起算 */
-  const banRate = withHigh => { const g = [...(DATA.drafts || []), ...(withHigh ? DATA.high?.drafts || [] : [])], n = {}; for (const d of g) for (const h of new Set((d.seq || []).filter(e => e.type === 'ban').map(e => e.hero))) n[h] = (n[h] || 0) + 1; return h => (n[h] || 0) / (g.length || 1); };
-  const BANS = [banRate(false), banRate(true)];
+  const BANS = TAB.map(t => h => t.get(h)?.banRate || 0);
 
   /* ---------- 狀態 ---------- */
   const KEY = 'aov-bp-v2';
@@ -86,13 +84,13 @@
     edit = null; openRec = null; showBans = false; closeAsk();
     save(); render(); toast('退回上一步了');
   }
-  /* 重來＝下一場：清空，回到一開始的藍方 */
+  /* 重來＝只清空：藍紅方和賽制都不動 */
   function reset() {
     closeAsk();
-    if (untouched() && state.mySide === 'blue') return toast('已經是空的了');
+    if (untouched()) return toast('已經是空的了');
     lane = ''; clearSearch(); openKb(false);
-    change({ ...blank(state.format), skip: [], banSide: 'blue', mySide: 'blue' });
-    $('flow').scrollTop = 0; scrollTo(0, 0); toast('已經清空，你是藍方', true);
+    change({ ...blank(state.format), skip: [], banSide: state.mySide });
+    $('flow').scrollTop = 0; scrollTo(0, 0); toast('已經清空', true);
   }
   function setSide(side) {
     if (state.mySide === side) return toast(`你是${SIDE[side]}`);
@@ -183,7 +181,7 @@
   /* ---------- 畫面 ---------- */
   function render() {
     const focus = document.activeElement?.dataset?.k;
-    $('champ').checked = state.format === 'champ';
+    $('title').textContent = FORMATS[state.format].name;
     // 高端玩家的資料是排位賽，在排位賽和冠軍賽用
     $('highRow2').hidden = !canHigh(); Engine.useHigh(useHigh());
     for (const c of all('.js-high')) c.checked = high;
@@ -281,14 +279,12 @@
     box.className = `recs ${s.side} ${mine ? 'mine' : 'theirs'}`;
     box.replaceChildren(
       chain ? el('ol', { className: 'chain-box' }, recRow({ ...chain, top: items.every(x => (x.score || 0) <= chain.score) }, s, !mineNow)) : '',
-      el('div', { className: 'recs-head' }, el('h2', {}, title), btn({ className: 'help', on: openSettings }, '顏色說明'), useHigh() && el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: proOnly, 'data-k': 'proOnly', onchange: e => { proOnly = e.target.checked; save(); render(); } }), '只看職業賽')),
-      r?.basis ? el('p', { className: 'basis' }, basisText(r.basis)) : '',
+      el('div', { className: 'recs-head' }, el('h2', {}, title), useHigh() && el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: proOnly, 'data-k': 'proOnly', onchange: e => { proOnly = e.target.checked; save(); render(); } }), '只看職業賽')),
       r?.laneTaken ? el('p', { className: 'basis' }, `${mine ? '我方' : '對面'}看起來已經有人走${LANE[lane]}了`) : '',
       items.length ? el('ol', {}, items.map(x => recRow(x, s))) : el('p', { className: 'none' }, lane ? `${LANE[lane]}沒有其他建議，換一路或從全部角色選` : '這一手算不出建議，直接從全部角色選'),
       s.type === 'ban' && edit === null && !banning() ? el('div', { className: 'recs-end' },
         btn({ on: () => { closeAsk(); put(null, target()); toast(`${SIDE[s.side]}這手沒禁`, true); } }, '這手沒禁')) : '');
   }
-  const basisText = b => b.text || { exact: `完全一樣的局面 ${b.games} 場`, similar: `類似局面 ${b.games} 場`, general: `整體 ${b.games} 場` }[b.level] || '';
 
   const KIND = { data: '數據', counter: '克制', synergy: '搭配', caster: '選手', infer: '推測', high: '高端' };
   /* 新圖案還在試看：網址加 ?look=b 才顯示，定案後拿掉這個開關 */
@@ -374,9 +370,9 @@
       return [['', lookup(q).map(x => HERO.get(x.id))]];
     }
     const sorted = heroes.slice().sort(byUse);
-    if (lane) return [[LANE[lane], sorted.filter(h => mainLane(h) === lane)], ['偶爾也走這路', sorted.filter(h => mainLane(h) !== lane && laneCount(h, lane))], ['其他選角（這屆沒走過這路）', sorted.filter(h => !laneCount(h, lane) && goes(h, lane))]];
+    if (lane) return [[LANE[lane], sorted.filter(h => mainLane(h) === lane)], ['偶爾也走這路', sorted.filter(h => mainLane(h) !== lane && laneCount(h, lane)).sort((a, b) => laneCount(b, lane) - laneCount(a, lane))], ['其他選角（職業賽沒走過這路）', sorted.filter(h => !laneCount(h, lane) && goes(h, lane))]];
     // 「全部」不分路，純照禁用率由高到低；一樣高的看出場次數
-    return [[`照禁用率排（世界賽${useHigh() ? '＋高端玩家排位' : ''}）`, byBan()]];
+    return [[`照禁用率排（職業賽${useHigh() ? '＋高端玩家排位' : ''}）`, byBan()]];
   }
   let shownKey = null, shown = [];
   function renderGrid() {
@@ -526,7 +522,6 @@
   const HP = HIGH ? DATA.high.players.slice().sort((a, b) => b.games - a.games).map(p => p.name) : [];
   for (const n of all('.js-high-note')) n.textContent = HIGH ? `${HP.join('、')}，近兩個月的高段位排位 ${HIGH} 場` : '';
   for (const c of all('.js-high')) c.addEventListener('change', e => { high = e.target.checked; save(); render(); });
-  $('champ').addEventListener('change', e => setFormat(e.target.checked ? 'champ' : 'ranked'));
   $('sideBtn').addEventListener('click', () => setSide(other(state.mySide)));
   $('resetBtn').addEventListener('click', () => reset());
   $('toast').lastElementChild.addEventListener('click', undo);

@@ -1,6 +1,10 @@
 .st { max-width: 1100px; margin: 0 auto; padding: 0 12px 64px; }
 .st-top { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; }
-.st-top h1 { font-size: 22px; }
+.st-top h1 { font-size: 22px; margin-right: auto; }
+.st-top { gap: 12px; }
+.src { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--raise); color: var(--mute); font-size: 13px; font-weight: 400; }
+.game .dim { white-space: nowrap; }
+.more { display: block; margin: 0 auto; }
 .btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); color: var(--text); font-weight: 700; text-decoration: none; }
 .tabs, .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .tabs [aria-pressed=true], .chips [aria-pressed=true] { background: var(--text); color: #14181e; }
