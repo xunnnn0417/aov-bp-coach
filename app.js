@@ -185,7 +185,6 @@
     // 高端玩家的資料是排位賽，在排位賽和冠軍賽用
     $('highRow2').hidden = !canHigh(); Engine.useHigh(useHigh());
     for (const c of all('.js-high')) c.checked = high;
-    for (const b of all('.js-undo')) b.disabled = !history.length;
     renderBoard(); renderTurn(); renderRecs(); renderGrid();
     if (focus) document.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   }
@@ -242,7 +241,7 @@
       box.className = 'turn banning';
       const n = state.picks.filter(Boolean).length;
       return box.replaceChildren(el('div', { className: 'turn-text', role: 'status' }, el('small', {}, `禁角 ${n}／${freeN()}，不用分哪一方`), el('strong', {}, '點被禁的角色')),
-        btn({ className: 'go', 'data-k': 'go', on: bansDone }, el('b', {}, '禁完了'), el('small', {}, '開始選角')));
+        btn({ className: 'go', 'data-k': 'go', on: bansDone }, '禁完了'));
     }
     box.className = 'turn ' + (s ? s.side : 'done');
     if (!s) return box.replaceChildren(el('div', { className: 'turn-text', role: 'status' }, el('strong', {}, '選完了')));
@@ -520,7 +519,6 @@
 
   /* ---------- 按鈕 ---------- */
   $('findBtn').addEventListener('click', () => openKb(true));
-  for (const b of all('.js-undo')) b.addEventListener('click', undo);
   const LG = DATA.leagues ? DATA.leagues.games.length : 0;
   const HP = HIGH ? DATA.high.players.slice().sort((a, b) => b.games - a.games).map(p => p.name) : [];
   for (const n of all('.js-high-note')) n.textContent = HIGH ? `${HP.join('、')}，近兩個月的高段位排位 ${HIGH} 場` : '';
