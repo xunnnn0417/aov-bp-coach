@@ -357,8 +357,8 @@
     const good = list.reduce((x, y) => x + (st.opp.includes(y.hero) ? y.v : 0), 0);
     if (P.mateFree && good >= P.mateFree) list.filter(x => x.v < 0 && st.own.includes(x.hero)).forEach(x => list.splice(list.indexOf(x), 1)); // 好打對面的，不因為隊友不搭就往後排（使用者定的）
     else if (P.badMate) { const bad = list.filter(x => x.v < 0 && st.own.includes(x.hero)).sort((x, y) => x.v - y.v); if (bad.length) { bad.slice(1).forEach(x => list.splice(list.indexOf(x), 1)); Object.assign(bad[0], { v: Math.max(bad[0].v, -P.badMate), text: `跟${bad.map(x => zh(x.hero)).join('、')}不搭`, also: bad.slice(1).map(x => x.hero), more: bad[0].more + bad.slice(1).map(x => `；跟${zh(x.hero)}${x.more}`).join('') }); } }
-    /* 奇兵：冷門角剋到對面兩隻以上、自己沒有怕的；剋到三隻以上就算怕一隻也可以（使用者定的）。不用搭得到隊友。5648 場職業賽和高端場裡 59 場贏約七成，只剋一隻的只有 49%（tests/ambush_study.js） */
-    const hit = cold ? st.opp.filter(e => known(h, e, lane).length && list.some(x => x.hero === e && x.v > 0)) : [], afraid = list.filter(x => x.v < 0 && st.opp.includes(x.hero)).length, ambush = hit.length >= 2 && afraid <= (hit.length >= 3 ? 1 : 0);
+    /* 奇兵：冷門角剋到對面兩隻以上、自己沒有怕的；剋到三隻以上就算怕一隻也可以（使用者定的）。不用搭得到隊友。怕不怕只看選手說的、或 20 場以上的戰績，只有幾場的不算。5648 場職業賽和高端場裡 59 場贏約七成，只剋一隻的只有 49%（tests/ambush_study.js） */
+    const hit = cold ? st.opp.filter(e => known(h, e, lane).length && list.some(x => x.hero === e && x.v > 0)) : [], afraid = list.filter(x => x.v < 0 && !x.few && st.opp.includes(x.hero)).length, ambush = hit.length >= 2 && afraid <= (hit.length >= 3 ? 1 : 0);
     if (ambush) list.push({ v: P.ambush, text: `奇兵：剋對面 ${hit.length} 隻`, more: `（冷門角，${hit.map(zh).join('、')}都怕它；平常很少人選，會玩再拿）`, cold: 1 });
     else if (cold) list.push({ v: -1, text: '冷門角', more: '（場數太少，不看它的勝率；要很剋對面又很搭隊友才會排前面）', cold: 1 }); // 使用者定的：冷門角不因勝率扣分，但起步低一分
     else if (P.winPt) { const r = c0.g >= 8 ? c0.w / c0.g : 0.5; if (r >= 0.52 && t0.w > t0.g / 2) list.push({ v: 1, text: '勝率高', more: recText(c0) }); else if (r < 0.46 && t0.w < t0.g / 2) list.push({ v: -1, text: '勝率低', more: recText(c0) }); }
