@@ -262,7 +262,7 @@
   }
   function recommend(i) {
     const free = i < freeN(), at = free ? poolAsMine(i) : { picks: state.picks.slice(), stepIndex: i };
-    try { return Engine.recommend({ format: state.format, ...at, mySide: state.mySide, lane, mine: free || steps()[i]?.side === state.mySide }); }
+    try { return Engine.recommend({ format: state.format, ...at, mySide: state.mySide, lane, rate: BANS[+(useHigh() && !proOnly)], mine: free || steps()[i]?.side === state.mySide }); }
     catch (e) { console.error(e); return null; }
   }
 
@@ -317,7 +317,8 @@
     const pts = x.points || [], sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
     const score = x.chain || (s.side === state.mySide && s.type === 'pick'), banOf = TAB[pro ? 0 : 1].get(x.hero)?.banRate || 0;
     const why = reasons.find(q => !/場裡被/.test(q.text)) || (s.type === 'ban' ? null : reasons[0]); // 禁了幾場已經寫在禁用率，不重複
-    const pct = s.type === 'ban' ? Math.round(banOf * 100) + '%' : x.chain || (s.side === state.mySide && s.type === 'pick') ? sign(x.score) : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
+    const flat = s.type === 'ban' && target() < freeN(); // 一起禁的寫禁用率；輪流禁的寫這一手的機率，跟排序一致
+    const pct = flat ? Math.round(banOf * 100) + '%' : x.chain || (s.side === state.mySide && s.type === 'pick') ? sign(x.score) : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
     const tags = (x.tags || []).slice().sort((a, b) => ICON[a.k].o - ICON[b.k].o).slice(0, 4);
     return el('li', { className: `rec${x.grade === null || x.grade === undefined || s.side !== state.mySide ? '' : ' g' + x.grade}${open ? ' open' : ''}${x.chain ? ' prism' : ''}` },
       x.chain && linkIcon(),
@@ -331,7 +332,7 @@
           pts.length ? el('span', { className: 'why pts' }, pts.map(q => el('span', { className: q.v > 0 ? 'up' : 'down' }, el('b', {}, sign(q.v)), q.text))) : why && el('span', { className: 'why' }, why.text),
           !LOOK && x.safe && el('span', { className: 'safe' }, '剋星不在了'),
           !LOOK && x.warn && el('span', { className: 'warn' }, x.warn)),
-        el('span', { className: 'rec-num' }, el('span', { className: 'big' }, !score && el('i', {}, s.type === 'ban' ? '禁用率' : '會選的機率'), el('b', {}, pct)),
+        el('span', { className: 'rec-num' }, el('span', { className: 'big' }, !score && el('i', {}, flat ? '禁用率' : s.type === 'ban' ? '這手會禁的機率' : '會選的機率'), el('b', {}, pct)),
           el('small', {}, n ? `${pro ? '職業賽' : '總'}勝率 ${Math.round(wn / n * 100)}%` : pro ? '職業賽沒上過' : '沒有場數'), n > 0 && el('small', {}, `${wn} 勝 ${n - wn} 敗`), few && el('small', { className: 'few' }, '場數少')),
         x.combo && el('span', { className: 'combo' }, face(x.combo.hero), el('span', {}, x.combo.when === 'now' ? '這兩手一起拿' : '後面再補', el('b', {}, zh(x.combo.hero)), duo(x.combo)))),
       btn({ className: 'rec-more', 'data-k': 'more' + x.hero, 'aria-expanded': String(open), 'aria-label': `${zh(x.hero)}的全部理由`, on: () => { openRec = open ? null : x.hero; render(); } }, el('span', { className: 'arrow', 'aria-hidden': 'true' })),
