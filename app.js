@@ -57,7 +57,7 @@
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ state, history, voiceUsed, lane, high, proOnly })); } catch (e) { /* 無痕模式可能不給存 */ } };
 
   const HIGH = window.DATA?.high?.drafts?.length || 0;
-  const canHigh = () => HIGH > 0 && (state.format === 'ranked' || state.format === 'champ'), useHigh = () => canHigh() && high;
+  const canHigh = () => HIGH > 0, useHigh = () => canHigh() && high;
   const steps = () => FORMATS[state.format].steps;
   const freeN = () => free(state.format);
   const banning = () => freeN() > 0 && !state.banDone;
@@ -317,7 +317,7 @@
     const pts = x.points || [], sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
     const score = x.chain || (s.side === state.mySide && s.type === 'pick'), banOf = TAB[pro ? 0 : 1].get(x.hero)?.banRate || 0;
     const why = reasons.find(q => !/場裡被/.test(q.text)) || (s.type === 'ban' ? null : reasons[0]); // 禁了幾場已經寫在禁用率，不重複
-    const flat = s.type === 'ban' && target() < freeN(); // 一起禁的寫禁用率；輪流禁的寫這一手的機率，跟排序一致
+    const flat = !x.chain && s.type === 'ban' && target() < freeN(); // 一起禁的寫禁用率；輪流禁的寫這一手的機率，跟排序一致
     const pct = flat ? Math.round(banOf * 100) + '%' : x.chain || (s.side === state.mySide && s.type === 'pick') ? sign(x.score) : x.prob >= 0.01 ? Math.round(x.prob * 100) + '%' : '不到 1%';
     const tags = (x.tags || []).slice().sort((a, b) => ICON[a.k].o - ICON[b.k].o).slice(0, 4);
     return el('li', { className: `rec${x.grade === null || x.grade === undefined || s.side !== state.mySide ? '' : ' g' + x.grade}${open ? ' open' : ''}${x.chain ? ' prism' : ''}` },

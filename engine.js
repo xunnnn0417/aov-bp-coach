@@ -23,7 +23,7 @@
   };
   FORMATS.champ.steps = FORMATS.pro.steps;
   const other = s => (s === 'blue' ? 'red' : 'blue');
-  const P = { m0: 12, mPair: 5, lamResp: 0.9, lamSyn: 0.7, lamBan: 0.6, open: 1.35, cGood: 1.3, cBad: 0.6, high: 2, cGone: 1.3, lgBase: 0.05, lgBan: 0.1, lgSyn: 0.3, lgResp: 0.3, lgRec: 1, hiRec: 0.85, hiCap: 6, lvK: 30, lv1: 0.04, lv2: 0.08, ageDrop: 0.4, coldG: 15, oldRec: 0.4, extra: 2, tierUp: 0.5, tierDown: 2.5, lgWin: 0.25, lgLane: 0.25 };
+  const P = { m0: 12, mPair: 5, lamResp: 0.9, lamSyn: 0.7, lamBan: 0.6, open: 1.35, cGood: 1.3, cBad: 0.6, high: 2, cGone: 1.3, lgBase: 0.05, lgBan: 0.1, lgSyn: 0.3, lgResp: 0.3, lgRec: 1, hiRec: 0.85, hiCap: 6, lvK: 30, duoOver: 1, duoSay: 1, duoMin: 8, chainMin: 15, duoLv1: 0.03, duoLv2: 0.06, duoLift: 1.4, duoCap: 1, firstAt: 0.035, firstShare: 0.25, lv1: 0.04, lv2: 0.08, ageDrop: 0.4, coldG: 15, oldRec: 0.4, extra: 2, tierUp: 0.5, tierDown: 2.5, lgWin: 0.25, lgLane: 0.25 };
   let X = null;
 
   /* 把一場的順序攤成一筆一筆的「事件」。同一手連選兩隻時，兩隻都只看得到這手之前的東西。 */
@@ -244,7 +244,7 @@
         const c = ix.syn[a + '>' + h];
         if (c && c.games >= 3 && c.hit / Math.max(c.exp, 0.01) >= 1.6) { rs.push({ kind: 'data', w: 5 + c.games / 10, text: `職業隊有${zh(a)}時常搭這隻：${c.games} 次（${c.wins} 勝）` }); tag('link', a); if (!hl) { hl = 'synergy'; targets.push(a); } }
         /* 照平常該一起出現好幾次，職業隊卻幾乎不這樣搭 */
-        if (c && c.exp >= 5 && c.hit <= c.exp * 0.3 && c.hit + c.lh <= (c.exp + c.le) * 0.3 && !pairs(h, a).length && level(rel(ix, 'duo', h + '+' + a)) <= 0) { tag('unlink', a); rs.push({ kind: 'data', w: 6.5, text: `跟${zh(a)}不太搭：照平常會一起選 ${Math.round(c.exp)} 次，職業隊只選過 ${c.games} 次` }); }
+        if (c && c.exp >= 5 && c.hit <= c.exp * 0.3 && c.hit + c.lh <= (c.exp + c.le) * 0.3 && !pairs(h, a).length && duoOf(ix, h, a).q <= 0) { tag('unlink', a); rs.push({ kind: 'data', w: 6.5, text: `跟${zh(a)}不太搭：照平常會一起選 ${Math.round(c.exp)} 次，職業隊只選過 ${c.games} 次` }); }
       }
     } else {
       for (const a of st.own) for (const m of known(h, a)) { rs.push({ kind: 'counter', w: 9, text: `它克制我們的${zh(a)}：${m.why_zh}`, url: m.source_url, source: `${m.source_type}・${m.date}` }); hl = 'counter'; targets.push(a); tag('counter', a); }
@@ -252,14 +252,15 @@
         const c = tab[a + '>' + h]; if (c && c.games >= 3 && c.hit / Math.max(c.exp, 0.01) >= 1.6) rs.push({ kind: 'data', w: 6, text: `${who}${zh(a)}時，職業隊常禁這隻：${c.games} 次` });
       }
     }
+    const seen0 = seenOf(ix, h);
     const sk = X.data.skill && X.data.skill[h]; if (sk && st.type === 'pick') rs.push({ kind: 'data', w: 4.5, text: `吃熟練度：職業賽勝率 ${sk[0]}%，泰服高段位排位只有 ${Math.round(sk[1])}%，練過再拿` });
     if (ix.high.length) {
-      const hu = ix.hu[h], k = hu && hu[st.type], who = '高端玩家排位';
+      const k = seen0.high[st.type], NH = seen0.NH, who = '高端玩家排位';
       const near = st.type === 'pick' ? st.opp.map(e => [e, (ix.resp[e + '>' + h] || {}).hn || 0]).sort((a, c) => c[1] - a[1])[0] : null;
       if (near && near[1] >= 2) rs.push({ kind: 'high', w: 5.5, text: `${who}：看到${zh(near[0])}後拿這隻 ${near[1]} 次` });
-      else if (k >= 2) rs.push({ kind: 'high', w: k / ix.high.length >= 0.2 ? 5 : 1.5, text: `${who} ${ix.high.length} 場裡${st.type === 'ban' ? '被禁' : '被選'} ${k} 場` });
+      else if (k >= 2) rs.push({ kind: 'high', w: k / (NH || 1) >= 0.2 ? 5 : 1.5, text: `${who} ${NH} 場裡${st.type === 'ban' ? '被禁' : '被選'} ${k} 場` });
     }
-    const u = ix.use[h], ul = ix.useL(h), rc = recOf(h), N = ix.drafts.length + ix.leagues.length, bans = u.bans + ul.bans; // 職業賽＝世界賽＋各國聯賽
+    const u = ix.use[h], ul = ix.useL(h), rc = recOf(h), { N, bans } = seen0; // 職業賽＝世界賽＋各國聯賽
     if (st.type === 'ban') rs.push({ kind: 'data', w: 3, text: `職業賽 ${N} 場裡被禁 ${bans} 場、上場 ${rc.pg} 次` });
     else {
       if (rc.pg >= 20 && rc.pw / rc.pg >= 0.55 && tag('win') === undefined) rs.push({ kind: 'data', w: 4, text: `職業賽勝率高：${rc.pw} 勝 ${rc.pg - rc.pw} 敗` });
@@ -306,15 +307,33 @@
     const l = lw === undefined ? P.lgRec : lw, z = { g: 0, w: 0, rg: 0, rw: 0 }, A = a || z, B = b || z, C = c || z, O = o || [0, 0, 0, 0]; // O＝冷門角再往前看到 2025 年的職業賽，比半年內最舊的再輕
     return { pg: A.rg + B.rg, pw: A.rw + B.rw, hg: C.rg, hw: C.rw, og: O[2], ow: O[3], g: A.g + l * B.g + P.hiRec * C.g + P.oldRec * O[0], w: A.w + l * B.w + P.hiRec * C.w + P.oldRec * O[1] };
   }
+  /* 這隻在各種比賽裡出現幾場（改版後全部重算的角色，只算改版後的場次）。每隻只數一次 */
+  function seenOf(ix, h) {
+    const M = ix.SEEN || (ix.SEEN = {}); if (M[h]) return M[h]; const live = list => list.filter(d => kept(X.data, h, iso(d.date)) > 0), w = live(ix.drafts), l = live(ix.leagues), g = live(ix.high), by = (list, t) => list.filter(d => d.seq.some(e => e.type === t && e.hero === h)).length;
+    return (M[h] = { N: w.length + l.length, NH: g.length, bans: by(w, 'ban') + l.filter(d => d.bans.blue.includes(h) || d.bans.red.includes(h)).length, high: { ban: by(g, 'ban'), pick: by(g, 'pick') } });
+  }
   const soloOf = (ix, h) => rel(ix, 'h', h) || { pg: 0, pw: 0, hg: 0, hw: 0, g: 0, w: 0 };
   const recOf = h => { records(X.ix); const c = soloOf(X.ix, h); return { pg: c.pg, pw: c.pw, hg: c.hg, hw: c.hw }; };
   const recText = c => c && (c.pg || c.hg || c.og) ? `（${[c.pg && `職業賽 ${c.pw} 勝 ${c.pg - c.pw} 敗`, c.hg && `高端場 ${c.hw} 勝 ${c.hg - c.hw} 敗`, c.og && `之前賽季 ${c.ow} 勝 ${c.og - c.ow} 敗`].filter(Boolean).join('、')}）` : '';
   /* 一起上場的戰績好不好：至少 3 場，場數少的往五成拉。2 很好、1 不錯、0 普通、負的就是反過來 */
   const rawOf = c => ({ g: c.pg + c.hg + (c.og || 0), w: c.pw + c.hw + (c.ow || 0) });
   function level(c) { if (!c || c.g < 3 || rawOf(c).g < 4) return 0; const t = rawOf(c), e = (c.w - c.g / 2) / (c.g + P.lvK), z = Math.abs(e); if (e * (t.w - t.g / 2) <= 0) return 0; return Math.sign(e) * (z >= P.lv2 ? (c.g < 5 ? 1 : 2) : z >= P.lv1 ? 1 : 0); } // 不到 5 場最多算一級；跟看得到的勝敗方向相反（打折造成的）就不算
+  /* 隊伍是不是故意排在一起：實際一起出現的次數，是照各自熱門程度剛好碰到的幾倍 */
+  const together = (ix, h, a) => { const x = ix.syn[a + '>' + h] || {}, y = ix.syn[h + '>' + a] || {}, k = f => (x[f] || 0) + (y[f] || 0); return (k('hit') + k('lh') + P.mPair) / (k('exp') + k('le') + P.mPair); };
+  /* 隊友搭不搭：不是一起贏得多就算，要比「兩隻各自平常的勝率」還更會贏。兩隻都熱門、本來就常贏的不算搭；反過來也一樣 */
+  function duoOf(ix, h, a) {
+    const c = rel(ix, 'duo', h + '+' + a), no = { c, q: 0, up: 0 }; if (!c) return no; const t = rawOf(c);
+    if (!P.duoOver) return { c, q: level(c), up: 1 };
+    const solo = x => { const s = soloOf(ix, x), g = Math.max(0, s.g - c.g), w = Math.max(0, s.w - c.w); return (w + P.lvK / 2) / (g + P.lvK); }; // 各自平常＝扣掉一起上場的那幾場
+    const p = solo(h), r = solo(a), e = Math.max(0.3, Math.min(0.7, p + r - 0.5)), z = (c.w - e * c.g) / (c.g + P.lvK), v = t.g ? t.w / t.g : 0.5, up = v - Math.max(p, r, e);
+    if (t.g < P.duoMin || (z > 0 ? up <= 0 || v <= 0.5 : v >= Math.min(p, r, e) || v >= 0.5)) return { ...no, up };
+    let q = Math.sign(z) * (Math.abs(z) >= P.duoLv2 ? 2 : Math.abs(z) >= P.duoLv1 ? 1 : 0); const lift = together(ix, h, a);
+    if (P.duoCap && q > 1 && lift < P.duoLift && !pairs(h, a).length) q = 1; // 隊伍沒有特別把它們排在一起，可能只是剛好贏得多，最多算一級
+    return { c, up, q, lift, base: Math.round(e * 100) };
+  }
   /* 加分扣分（使用者定的規則；加幾分由 tests/tune_tiers.js 試算 108 種挑的，各色勝率用 tests/engine_tiers.js 驗）：
      對面每一隻：好打或選手說剋 +1／很好打 +2，反過來扣一樣多；每個隊友：搭 +1／很搭 +2，不搭扣一樣多；自己勝率只有 +1／-1
-     1 紅＝5 分以上，好打兩隻以上又搭到隊友；2 橘＝4 分以上；3 黃＝3 分以上（橘黃都要至少兩個優點；好打一隻又搭一個隊友 2 分就算）；4 綠＝有加到分；0 灰＝沒加到分 */
+     1 紅＝5 分以上，又好打對面、又搭隊友；2 橘＝4 分以上；3 黃＝3 分以上（橘黃都要至少兩個優點；好打一隻又搭一個隊友 2 分就算）；4 綠＝有加到分；0 灰＝沒加到分 */
   function gradeOf(h, st, lane) {
     const ix = X.ix; records(ix);
     const list = [], c0 = soloOf(ix, h), cold = X.data.cold ? X.data.cold.includes(h) : c0.g < P.coldG, t0 = rawOf(c0); let up = 0, um = 0;
@@ -325,15 +344,15 @@
       if (q) list.push({ v: q, text: `${q > 0 ? (q > 1 ? '很好打' : '好打') : (q < -1 ? '很難打' : '難打')}${zh(e)}`, hero: e, more: told + recText(c) }); if (q > 0) up++;
     }
     for (const a of st.own) {
-      const c = rel(ix, 'duo', h + '+' + a), q = level(c);
-      if (q) list.push({ v: q, text: `跟${zh(a)}${q > 1 ? '很搭' : q > 0 ? '搭' : q < -1 ? '很不搭' : '不搭'}`, hero: a, more: recText(c) }); if (q > 0) um++;
+      const d = duoOf(ix, h, a), c = d.c; let q = d.q, told = ''; if (P.duoSay && q < 1 && pairs(h, a).length) { q = q < 0 || (c && rawOf(c).g >= 10 && rawOf(c).w < rawOf(c).g / 2) ? 0 : 1; if (q) told = '（選手說的）'; }
+      if (q) list.push({ v: q, text: `跟${zh(a)}${q > 1 ? '很搭' : q > 0 ? '搭' : q < -1 ? '很不搭' : '不搭'}`, hero: a, more: told + recText(c) + (d.base && q && !told ? `，照兩隻各自平常的勝率大約 ${d.base}%` : '') }); if (q > 0) um++;
     }
     if (cold) list.push({ v: -1, text: '冷門角', more: '（場數太少，不看它的勝率；要很剋對面又很搭隊友才會排前面）', cold: 1 }); // 使用者定的：冷門角不因勝率扣分，但起步低一分
     else { const r = c0.g >= 8 ? c0.w / c0.g : 0.5; if (r >= 0.52 && t0.w > t0.g / 2) list.push({ v: 1, text: '勝率高', more: recText(c0) }); else if (r < 0.46 && t0.w < t0.g / 2) list.push({ v: -1, text: '勝率低', more: recText(c0) }); }
     /* 強度榜：至少兩個人排過，公認強的加一分、弱的扣一分，同分時也讓強的排前面 */
     const ts = (X.data.tiers || {})[h] || {}, tr = lane ? ts[lane] : Object.values(ts).sort((x, y) => x[0] - y[0])[0], tier = tr ? tr[0] : 1.5; if (tr && tr[1] >= 2 && (tier <= P.tierUp || tier >= P.tierDown)) list.push({ v: tier <= P.tierUp ? 1 : -1, text: tier <= P.tierUp ? '版本強' : '版本弱', more: `（${tr[1]} 位台服高端玩家的強度榜平均 T${Math.round(tier * 2) / 2}）` });
     const score = list.reduce((x, y) => x + y.v, 0), n = up + um;
-    return { score, up, um, cold, tier, points: list.sort((x, y) => y.v - x.v), grade: score >= 5 && up >= 2 && um ? 1 : score >= 4 && n >= 2 ? 2 : (score >= 3 && n >= 2) || (score >= 2 && up && um) ? 3 : score >= 1 || (score === 0 && n) ? 4 : 0 };
+    return { score, up, um, cold, tier, points: list.sort((x, y) => y.v - x.v), grade: score >= 5 && up && um ? 1 : score >= 4 && n >= 2 ? 2 : (score >= 3 && n >= 2) || (score >= 2 && up && um) ? 3 : score >= 1 || (score === 0 && n) ? 4 : 0 };
   }
   /* 這隻最值得搭誰：同隊一起上場夠多、勝率又高，而且那隻現在還拿得到、走的是還空著的路 */
   function partner(h, lane, st, when) {
@@ -341,9 +360,9 @@
     records(ix);
     const need = openLanes(ix, [...st.own, h]); let best = null;
     for (const y of Object.keys(ix.lane)) {
-      const c = rel(ix, 'duo', h + '+' + y); if (!c || c.g < 5 || c.w / c.g < 0.6 || rawOf(c).w / rawOf(c).g < 0.6 || level(c) < 1 || y === h || st.used.has(y)) continue;
+      if (y === h || st.used.has(y)) continue; const d = duoOf(ix, h, y), c = d.c; if (d.q < 1 || (!pairs(h, y).length && (d.lift < P.duoLift || rawOf(c).g < P.chainMin)) || c.g < 5 || c.w / c.g < 0.55 || rawOf(c).w / rawOf(c).g < 0.55) continue;
       const f = fit(ix, y, need); if (f.f < 0.3 || f.lane === lane || st.opp.some(e => known(e, y, null, f.lane).length)) continue;
-      const v = (c.w + 5) / (c.g + 10); if (!best || v > best.v) best = { v, hero: y, when, games: rawOf(c).g, wins: rawOf(c).w, pg: c.pg, pw: c.pw };
+      const v = (c.w - d.base / 100 * c.g) / (c.g + P.lvK); if (!best || v > best.v) best = { v, hero: y, when, games: rawOf(c).g, wins: rawOf(c).w, pg: c.pg, pw: c.pw };
     }
     return best && { hero: best.hero, when: best.when, games: best.games, wins: best.wins, pg: best.pg, pw: best.pw };
   }
@@ -363,10 +382,19 @@
     return null;
   }
   /* 我方這一手最好的六隻。選了以後五路要排得滿：先看常走的路，隊友已經重疊時放寬到偶爾走的 */
+  /* 常見的首選：藍方第一手、紅方第二三手裡常出現，而且它被選的時候有不少次就是搶在前三手（世界賽＋高端場的實際先後） */
+  function firstSet(ix) {
+    if (ix.FIRST) return ix.FIRST; const n = {}, D = X.data, out = new Map();
+    const cnt = ds => { const c = {}; for (const h of D.heroes) c[h.id] = [0, 0, 0]; for (const d of ds) { const date = iso(d.date), pk = d.seq.filter(e => e.type === 'pick').map(e => e.hero); for (const h of D.heroes) { if (kept(D, h.id, date) <= 0) continue; const i = pk.indexOf(h.id), r = c[h.id]; r[2]++; if (i >= 0) { r[1]++; if (i < 3) r[0]++; } } } return c; };
+    const a = cnt(ix.drafts), b = ix.high.length ? cnt(ix.high) : null;
+    for (const { id } of D.heroes) { const x = a[id], y = b ? b[id] : [0, 0, 0], r = (x[0] / (x[2] || 1)) * (b ? 0.55 : 1) + (b ? 0.45 * y[0] / (y[2] || 1) : 0), s = (x[0] + y[0]) / (x[1] + y[1] || 1); if ((r >= P.firstAt && s >= P.firstShare) || (r >= 0.02 && s >= 0.5)) out.set(id, r); }
+    return (ix.FIRST = out);
+  }
   function mineTop(st, all) {
+    const first = st.n < 3 && st.opp.length + st.own.length < 3 ? firstSet(X.ix) : null; if (first) all = [...all.filter(o => first.has(o.hero)), ...all.filter(o => !first.has(o.hero))];
     const fits = (h, strict) => missing([...st.own, h], strict).length <= 4 - st.own.length;
     const pool = [all.filter(o => fits(o.hero, true)), all.filter(o => fits(o.hero, false)), all].find(l => l.length) || all;
-    const weak = x => x.g.cold && !(x.g.up && x.g.um), by = (x, y) => weak(x) - weak(y) || (x.g.grade || 9) - (y.g.grade || 9) || y.g.score - x.g.score || x.g.tier - y.g.tier || x.k - y.k, main = pool.slice(0, 20).filter((o, k) => k < 6 || o.p >= 0.004), seen = new Set(main.map(o => o.hero));
+    const weak = x => x.g.cold && !(x.g.up && x.g.um), late = x => +!!(first && !first.has(x.o.hero)), by = (x, y) => late(x) - late(y) || weak(x) - weak(y) || (x.g.grade || 9) - (y.g.grade || 9) || y.g.score - x.g.score || x.g.tier - y.g.tier || x.k - y.k, main = pool.slice(0, 20).filter((o, k) => k < 6 || o.p >= 0.004), seen = new Set(main.map(o => o.hero));
     /* 平常不會上榜的角色：真的好打對面、又搭我方、沒有被剋，才拿進來比，最多 extra 隻；冷門角只有一邊優點的一律排最後 */
     const more = st.own.length && st.opp.length ? pool.filter(o => !seen.has(o.hero) && o.lane && !st.used.has(o.hero)).map(o => ({ o, k: 99, g: gradeOf(o.hero, st, o.lane) })).filter(x => x.g.up && x.g.um && x.g.grade && !st.opp.some(e => known(e, x.o.hero, null, x.o.lane).length)).sort(by).slice(0, P.extra) : [];
     return [...main.map((o, k) => ({ o, k, g: gradeOf(o.hero, st, o.lane) })), ...more].sort(by).slice(0, 6);
